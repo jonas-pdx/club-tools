@@ -1,0 +1,5 @@
+host: https://www.usgo.org
+username: your-username
+password: "your-password"
+authmode: auto
+tokenfile: ~/.local/state/club/tokenfile
