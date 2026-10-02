@@ -3,8 +3,8 @@
 Inspected 2026-10-02 using the authenticated Events Manager at:
 https://www.usgo.org/content.aspx?page_id=4004&club_id=454497&actr=3
 
-Only login, event-search/filter POSTs, pagination GETs, and event-view GETs were
-used. No events or registrations were created, edited, submitted, refreshed,
+Only login, search/filter and export/report requests, pagination GETs, and
+event-view GETs were used. No events or registrations were created, edited, submitted, refreshed,
 cancelled, archived, copied, or deleted. Registration buttons were inspected,
 not activated. The proposal below is not an implemented CLI command.
 
@@ -172,13 +172,17 @@ Observed forms:
   lower button has `href="#"` and an ASP.NET postback to
   `ctl00$ctl00$detail_registration$register_button`. There is **no direct registration
   URL** to extract. A useful navigation URL is the public event URL plus
-  `#register_section`, but it is not itself a registration submission URL.
+  `#register_section`. Use that as the user-facing registration URL, while
+  retaining `kind: postback` and its target; it is not a submission endpoint.
 - Past Congress Housing `2460170`: anonymous view has no registration action and
   explicitly says registration is closed. Authenticated admin markup can differ,
   so record the access context used when extracting actions.
 
 No registration button was activated and no destination URL was guessed by
-submitting a registration form.
+submitting a registration form. `registration.action.url` means where a person
+goes to register: the actual external href when present, or the event page
+(with `#register_section` when available) for a postback. There is no separate
+`entry_url` field.
 
 ## Proposed standardized record
 
@@ -229,8 +233,7 @@ registration:
   action:
     label: Register Now
     kind: postback          # url|postback|none|unknown
-    url: null               # only a real usable href; never '#' or javascript:
-    entry_url: "https://www.usgo.org/content.aspx?page_id=4002&club_id=454497&item_id=3083592#register_section"
+    url: "https://www.usgo.org/content.aspx?page_id=4002&club_id=454497&item_id=3083592#register_section"
     postback_target: "ctl00$ctl00$detail_registration$register_button"
     access_context: anonymous # anonymous|authenticated
 location:
@@ -243,11 +246,11 @@ location:
     country: US             # normalized only when established; retain raw
   venue_url: null
   online_url: null
-  map_url: null             # shape placeholder; populate from the actual map link
-  raw: null                 # shape placeholder; preserve the source location text
+  map_url: "http://maps.google.com/maps?q=5110%20Jamesville%20Rd,Jamesville,NY,13078,USA"
+  raw: "Community Library of DeWitt & Jamesville\n5110 Jamesville Rd\nJamesville, NY\u00a0\u00a013078\nUSA"
 description:
-  text: null                # full About this event text when fetched
-  html: null                # original body HTML; sanitize before rendering
+  text: "Come join us for our annual Fall Self-Paired tournament! Games are AGA-rated, registration fee is $10, and everyone gets to select a go book to take home at the end of the day.  Free refreshments provided.  What's not to like?"
+  html: "Come join us for our annual Fall Self-Paired tournament! Games are AGA-rated, registration fee is $10, and everyone gets to select a go book to take home at the end of the day.  Free refreshments provided.  What's not to like?" # sanitize before rendering
 links:
   view: "https://www.usgo.org/content.aspx?page_id=4002&club_id=454497&item_id=3083592"
   public: "https://www.usgo.org/content.aspx?page_id=4002&club_id=454497&item_id=3083592"
@@ -287,3 +290,155 @@ link with `action=reset`, whose confirmation says it clears/reloads event-relate
 data. GET is therefore not a sufficient safety criterion: do not follow arbitrary
 action links. Exclude edit, copy, archive/delete, reset, RSVP, and registration
 submission actions from list/enrichment code.
+
+## Bulk-source follow-up (2026-10-02)
+
+### Event List CSV
+
+The read-only Event Export popup is:
+
+`/popup.aspx?page_id=4038&club_id=454497`
+
+Fetch its current form, retain the hidden ASP.NET fields, and POST:
+
+- `__EVENTTARGET=ctl00$save_button` (the visible button says Export).
+- `ctl00$export_radiobuttonlist=1` (Event List).
+- `ctl00$start_date=` and `ctl00$finish_date=` for all dates.
+- `ctl00$subgroup$subgroup_id=-2` (All Events, the default).
+
+This produces a CSV attachment named `event_information_data.csv`. A single
+export returned **346 rows, 28 columns, 304,840 bytes**. Specifying Start Date
+10/02/2026 and blank Finish Date returned 14 rows. This is a separate form from
+Events Manager: do not reuse the manager's control names or its ViewState.
+
+The full column list is:
+
+```text
+Start Date, title, Short Description, Location, Location Address,
+Location City, Location State/Province, Location Zip/Postal Code,
+Location Country, Metro Area, Location Phone, Location Website,
+Category Name, Primary Contact Name, Primary Contact Email,
+Primary Contact Phone, Primary Contact Cell Phone, Event Rules,
+Event Type, Quick Event?, Visibility, Registration Type, Fee Type,
+Payment Type, Track Attendance?, Attendance Credit?, Avoid Dup. Regs.?,
+Companions Allowed
+```
+
+Useful bulk data: complete titles, start date/time, descriptions, structured
+locations, category names, visibility and registration settings. Contact columns
+are available but are not needed for the requested event schema.
+
+Important limitations:
+
+- **No event ID, chapter, lifecycle status, finish date/time, timezone,
+  registration/waitlist counts/caps, public event URL or registration URL.**
+- Short Description is not guaranteed to be the full About this event body.
+  339/346 rows had a nonempty description; maximum observed length was 1,983
+  characters. This is an observation, not a proven platform length limit.
+- After whitespace/quote normalization, the export description matched the
+  visible body for Syracuse, Atlanta, Austin, and Virginia. Congress Housing
+  (`2460170`) had only **120 characters** in the export versus about **2,061** in
+  its detail body. Keep `description.summary` separate from `description.text/html`
+  until completeness is established by detail-page inspection.
+- CSV titles retain leading/trailing spaces and can change quotation marks.
+  Preserve originals; normalize whitespace and quote variants only for matching.
+- **Quick Event? was No on all 346 rows**, and Event Type was blank on 211 rows,
+  corresponding to the 211 QuickEvents in the manager. Trust manager type, not
+  this export flag. Do not map the blank export type to a real event type blindly.
+- Visibility is a configured audience label such as Everyone or Members Only;
+  it is not lifecycle status and is not proof that an anonymous event URL works.
+
+### Joining the CSV to event IDs
+
+Start date + normalized title + category can identify many rows, but not all.
+Accounting for manager title truncation, whitespace, and straight/curly quote
+variants produced **328 uniquely matched manager rows and 18 ambiguous rows**
+against this snapshot. There were no remaining unmatched rows after normalization.
+Several real events share the same title and date, including copies with different
+statuses. Never join by row order or silently choose among duplicate candidates.
+
+Use the manager's `(club_id, item_id)` as the authoritative identity. Attach an
+export row only when matching is unambiguous, or compare an ID-addressed detail
+page before resolving ambiguity. Keep match confidence/provenance in cached data.
+
+### Events and Registrants export
+
+`ctl00$export_radiobuttonlist=2` produces `events_and_registrants.csv`. A restricted
+April 14–15, 2024 sample returned 24 participant rows with these fields:
+
+```text
+Event Date, Event Start Time, Event Finish Time, Event Category, Event Title,
+Registrant Last Name, Registrant First Name, Member Number, Registrant Type,
+Registration Status, Attended
+```
+
+It adds finish time but not event ID, URLs, full description, or event status.
+Registration Status is a participant-registration status. This is not a reliable
+complete event inventory (events need not have registrants), and downloading
+participant data is unnecessary for the requested listing. Do not use row counts
+from this export as the canonical manager's registrant/waitlist counts.
+
+### Event Information report
+
+The report wizard (`page_id=128`, `report_group_id=40`) offers Event Information
+(`report_id=206`). Its Next steps allow All Records and CSV output (`output_format=19`),
+then request `https://reports.clubexpress.com/create_report.ashx` using fields
+prepared by the wizard. The generated report added no stable event ID or
+registration URL. Its CSV is a presentation-oriented output: the inspected file
+had a nine-column header but mostly seven-field rows, so it is less suitable than
+the direct Event List export for structured ingestion.
+
+### Calendar list view
+
+`/content.aspx?page_id=4001&club_id=454497&action=cira&vm=MonthView`
+returns a month's event occurrences with full titles, short descriptions, start
+times and links containing event IDs in the initial HTML. The expandable More
+Info text is already present; no per-event request is needed for that text.
+
+`vm=Future&sif=0` returned 18 occurrences for 13 distinct future events in this
+session (12 Active, 1 Cancelled). A wide historical date filter did not turn Future
+mode into a historical/all-status inventory. Deduplicate repeated occurrences by
+event ID. The calendar is a useful optional source of ID-keyed summaries, but
+cannot replace the manager's complete administrative inventory, and its description
+is still the short-description field rather than guaranteed full detail HTML.
+
+### Recommended collection strategy
+
+1. **Inventory:** fetch every manager page, with explicit all-status/type/level
+   selection, to get stable IDs, statuses, counts, chapter and authoritative type.
+2. **Bulk metadata:** fetch Event List CSV once for full titles, start times,
+   locations, description summaries and registration/visibility settings. Match
+   conservatively; retain ambiguous records for detail resolution.
+3. **Comprehensive initial enrichment:** fetch each event view for full description
+   HTML, finish date/time, timezone, current registration URL/action, and ambiguous
+   joins. These fields are still not supplied by a complete bulk source found in
+   this investigation. The export does not eliminate this initial per-event cost.
+4. **Public validation:** fetch anonymous views when public availability is required.
+   An anonymous view can also supply detail enrichment, so reuse that response;
+   fetch an authenticated view only when the anonymous view lacks the event or
+   required details. Never infer public availability solely from lifecycle status
+   or the export's Visibility field.
+5. **Incremental refresh:** refresh manager pages and the single CSV, and reuse
+   cached details by stable ID. Prioritize new events, visible bulk-field changes,
+   imminent events, and expired detail caches. Store per-source fetch timestamps,
+   normalized content hashes, and per-field provenance.
+6. **Freshness:** no dependable event modification timestamp was found. A changed
+   registration link, finish time, or full description may not change any exported
+   field. Bulk hashes are useful signals, not proof that cached details are current.
+   Use bounded detail-cache lifetimes and support a forced full refresh. Report
+   inventory completeness separately from detail completeness/freshness.
+
+Use connection reuse, modest bounded concurrency for independent detail GETs,
+and retry/backoff for transient errors. Do not parallelize different searches
+inside one session with shared server-side search state. Concurrent per-event
+views must never follow edit/reset/registration action links.
+
+For this snapshot the basic bulk refresh is 12 manager result pages plus one CSV
+(download/form setup and authentication requests are additional), rather than
+re-fetching 346 detail pages on every run. A fully fresh, fully enriched first
+snapshot still needs per-event views for the remaining fields.
+
+Schema additions: `description.summary`, `registration.visibility_raw`,
+`registration.type_raw`, per-source timestamps/provenance, and an explicit
+`detail_freshness`/cache-age indicator. Existing full description and public access
+fields should remain distinct from the bulk summary/configuration fields.
