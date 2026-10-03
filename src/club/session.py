@@ -3,14 +3,16 @@
 import base64
 import http.cookiejar
 import json
-import os
 import re
-import tempfile
+import hashlib
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
+
+from .coordination import atomic_write, file_lock
+from .tasks import RequestLimiter, LimitedAdapter
 
 
 class AuthError(Exception):
@@ -53,23 +55,23 @@ class SessionStore:
                 "secure", "expires", "discard", "comment", "comment_url", "rfc2109",
             )} | {"rest": c._rest})
         payload = {"version": 1, "host": self.host, "saved_at": datetime.now(timezone.utc).isoformat(), "cookies": cookies}
-        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd, temporary = tempfile.mkstemp(prefix=".club-", dir=self.path.parent)
+        atomic_write(self.path, json.dumps(payload, indent=2) + "\n")
+
+    def fingerprint(self):
         try:
-            with os.fdopen(fd, "w") as f:
-                json.dump(payload, f, indent=2)
-                f.write("\n")
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(temporary, self.path)
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+            return hashlib.sha256(self.path.read_bytes()).hexdigest()
+        except OSError:
+            return None
+
+    def lock(self):
+        return file_lock(str(self.path) + '.lock')
+
 
 
 class ClubClient:
-    def __init__(self, options, session_factory=requests.Session):
+    def __init__(self, options, session_factory=requests.Session, *, limiter=None):
         self.options = options
+        self.limiter = limiter or RequestLimiter(options.maxrequests, options.delay, options.jitter)
         self.session_factory = session_factory
         self.store = SessionStore(options.tokenfile, options.host)
         self.session = self._new_session()
@@ -77,6 +79,8 @@ class ClubClient:
 
     def _new_session(self):
         session = self.session_factory()
+        session.mount("https://", LimitedAdapter(self.limiter))
+        session.mount("http://", LimitedAdapter(self.limiter))
         session.headers.update({
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0",
             "Accept-Language": "en-US,en;q=0.5",
@@ -128,6 +132,10 @@ class ClubClient:
 
     def login(self):
         """Always start a fresh session, even with authmode=fail or a valid jar."""
+        with self.store.lock():
+            self._login()
+
+    def _login(self):
         self.session.close()
         self.session = self._new_session()
         if not self.options.username or not self.options.password:
@@ -167,21 +175,36 @@ class ClubClient:
         Future commands supply a request callable and response acceptance test.
         Only retry operations that are safe to repeat after authentication rejection.
         """
-        self.token_state = self.store.load(self.session)
+        with self.store.lock():
+            self.session.cookies.clear()
+            self.token_state = self.store.load(self.session)
+            initial = self.store.fingerprint()
         if self.token_state == "loaded":
             result = request()
             if accepted(result):
-                self.store.save(self.session)
+                with self.store.lock():
+                    # An older in-flight response must not replace a newer login.
+                    if self.store.fingerprint() == initial:
+                        self.store.save(self.session)
                 return result
             self.token_state = "invalid"
         if self.options.authmode == "fail":
             raise AuthError("Session token missing" if self.token_state == "missing" else "Session token invalid")
-        self.login()
-        result = request()
-        if not accepted(result):
-            raise AuthError("Authentication failed")
-        self.store.save(self.session)
-        return result
+        with self.store.lock():
+            # A different worker/process may already have refreshed this session.
+            if self.store.fingerprint() != initial:
+                self.session.cookies.clear()
+                if self.store.load(self.session) == "loaded":
+                    result = request()
+                    if accepted(result):
+                        self.store.save(self.session)
+                        return result
+            self._login()
+            result = request()
+            if not accepted(result):
+                raise AuthError("Authentication failed")
+            self.store.save(self.session)
+            return result
 
     def check(self):
         return self.authenticated(self._probe, bool)

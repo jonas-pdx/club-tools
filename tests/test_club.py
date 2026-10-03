@@ -91,7 +91,7 @@ class ClubTests(unittest.TestCase):
         self.host = f'http://127.0.0.1:{self.server.server_port}'
         self.server.posts = self.server.probes = 0
         self.server.token = 'existing'
-        self.values = {'host': self.host, 'username': 'tester', 'password': 'correct', 'tokenfile': str(self.token)}
+        self.values = {'host': self.host, 'username': 'tester', 'password': 'correct', 'tokenfile': str(self.token), 'delay': 0, 'jitter': 0}
         self.write_config()
 
     def write_config(self):
@@ -221,6 +221,38 @@ class ClubTests(unittest.TestCase):
         self.assertFalse(ClubClient.is_authenticated(response))
         response._content = b'<a href="/logout">Logout</a>'
         self.assertTrue(ClubClient.is_authenticated(response))
+
+    def test_pool_authenticates_once_for_concurrent_missing_tokens(self):
+        from club.tasks import CETaskPool
+        options = load_options(parser().parse_args(['--config', str(self.config), 'check']))
+        with CETaskPool(options, workers=8) as pool:
+            futures = [pool.submit(lambda c: c.check()) for _ in range(8)]
+            self.assertEqual([f.result(timeout=5) for f in futures], [True]*8)
+        self.assertEqual(self.server.posts, 1)
+
+    def test_old_response_does_not_overwrite_new_login(self):
+        from concurrent.futures import ThreadPoolExecutor
+        self.seed_token()
+        options = load_options(parser().parse_args(['--config', str(self.config), 'check']))
+        older, newer = ClubClient(options), ClubClient(options)
+        entered, release = threading.Event(), threading.Event()
+        def slow_response():
+            entered.set()
+            self.assertTrue(release.wait(timeout=5))
+            return True
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(older.authenticated, slow_response, bool)
+                self.assertTrue(entered.wait(timeout=5))
+                newer.login()
+                fresh = self.token.read_bytes()
+                release.set()
+                self.assertTrue(future.result(timeout=5))
+            self.assertEqual(self.token.read_bytes(), fresh)
+        finally:
+            release.set()
+            older.close()
+            newer.close()
 
     def test_cookie_attributes_survive_roundtrip(self):
         source, target = requests.Session(), requests.Session()

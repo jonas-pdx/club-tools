@@ -1,6 +1,11 @@
 import argparse
 import sys
 
+import requests
+import yaml
+
+from .events import EventDetails, EventDetailsError
+
 from .config import load_options
 from .session import AuthError, ClubClient
 
@@ -13,10 +18,17 @@ def parser():
     shared.add_argument("--password", "-p", help="ClubExpress password")
     shared.add_argument("--authmode", "-a", choices=["auto", "fail"], help="Refresh rejected sessions automatically, or fail (default: auto)")
     shared.add_argument("--tokenfile", "-t", metavar="FILE", help="Session cookie file (default: ~/.local/state/club/tokenfile)")
+    shared.add_argument("--maxrequests", type=int, help="Maximum concurrent HTTP requests (default: 4)")
+    shared.add_argument("--delay", type=float, help="Minimum seconds between request starts (default: 0.25)")
+    shared.add_argument("--jitter", type=float, help="Maximum additional random seconds between starts (default: 0.25)")
     root = argparse.ArgumentParser(prog="club", description="ClubExpress utilities for the American Go Association", parents=[shared])
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("login", parents=[shared], help="Create session token via ClubExpress login", description="Always authenticate and replace the saved session token, even in authmode fail.")
     commands.add_parser("check", parents=[shared], help="Validate session token", description="Validate the saved session; authenticate once if necessary unless authmode is fail.")
+    event = commands.add_parser("event", parents=[shared], help="Read cached event details, refreshing when needed")
+    event.add_argument("event_id", help="ClubExpress numeric event ID")
+    event.add_argument("--name", required=True, help="Event title for the human-readable cache filename")
+    event.add_argument("--max-age-secs", type=float, default=None, help="Maximum cache age; omit to accept any cached age, use 0 to refresh")
     return root
 
 
@@ -29,6 +41,9 @@ def main(argv=None):
         if args.command == "login":
             client.login()
             print("Session token created")
+        elif args.command == "event":
+            record = EventDetails(client).read(args.name, event_id=args.event_id, max_age_secs=args.max_age_secs)
+            print(yaml.safe_dump(record, sort_keys=False, allow_unicode=True), end="")
         else:
             client.check()
             print("Session token valid")
@@ -36,11 +51,14 @@ def main(argv=None):
     except AuthError as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    except (EventDetailsError, requests.RequestException):
+        print("Event details request failed", file=sys.stderr)
+        return 1
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
     except OSError:
-        print("Cannot read or write session token file", file=sys.stderr)
+        print("Cannot read or write club state files", file=sys.stderr)
         return 2
     finally:
         if client is not None:

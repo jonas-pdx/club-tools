@@ -30,6 +30,9 @@ Common options work before or after the subcommand:
 | `--password`, `-p` | `password` | none |
 | `--authmode`, `-a` | `authmode` | `auto` |
 | `--tokenfile`, `-t` | `tokenfile` | `~/.local/state/club/tokenfile` |
+| `--maxrequests` | `maxrequests` | `4` simultaneous requests |
+| `--delay` | `delay` | `0.25` seconds |
+| `--jitter` | `jitter` | `0.25` seconds |
 
 `--config` selects the YAML file and is not itself a YAML option. `~` expands to
 the current user's home. Relative paths resolve from the working directory.
@@ -77,10 +80,124 @@ ASP.NET form and its hidden fields over HTTPS, then checks for a logout control
 on the home page. An HTTP 200 response or a nonempty cookie jar alone is not
 accepted as proof of login. MFA/CAPTCHA flows are not implemented.
 
+## Cached event details
+
+```sh
+club event 3083592 --name "Syracuse Fall Self-Pair Tournament" --max-age-secs 3600
+club event 3083592 --name "Syracuse Fall Self-Pair Tournament" --max-age-secs 0
+```
+
+The command emits YAML. Omit `--max-age-secs` to accept any valid cached age;
+use `0` to force a refresh. Positive values accept a record while its age is at
+most that many seconds. A missing or malformed cache is refreshed in every mode.
+Cache hits perform no HTTP requests and require no session credentials, including
+in `authmode: fail`. Cache misses/refreshes obey the normal authentication policy.
+
+Files live under `~/.local/state/club/events/`, for example:
+
+```text
+syracuse-fall-self-pair-tournament--3083592.yaml
+```
+
+The title becomes a deterministic lowercase ASCII slug; the numeric event ID
+prevents collisions between events with identical titles. Unsupported/empty slug
+text falls back to `event`. Different hosts get an additional host hash suffix.
+IDs are supplied from the manager inventory; this command does not guess an event
+ID from a title or search for a matching event. A title change renames the file
+under the same ID lock, and old names can still resolve the cached event by ID.
+
+Every record includes `last_refreshed` in the requested format, e.g.
+`2026-10-03 00:04_34 +0000`. Timestamps use UTC and second precision. Cached records
+also include host, schema version, and a refresh revision used for coordination.
+Writes are atomic and private (`0600`), with per-event thread/process locks. Readers
+waiting for a forced refresh reuse that refresh's result. Sequential forced reads
+still refresh each time. A failed refresh raises an error and preserves the previous
+cache; it does not quietly return stale data when a fresh result was requested.
+
+The current parser extracts full title, description text/HTML, date/time, location,
+category, registration information and registration action from the authenticated
+View page. Postback action URLs point to the event page (with `#register_section`
+when present). It never submits registration, edit, or reset controls. It retains
+raw date/location text, and leaves timezone/public visibility unknown when not
+established. Manager-only fields such as lifecycle status/counts are not invented;
+merge these details with the inventory by event ID. Public URL validation is a
+separate operation, not implied by an authenticated detail fetch. The bulk inventory
+workflow described in [the investigation](docs/events-interface.md) is still a proposal.
+
+The Python API supports injected caches/directories and fetchers:
+
+```python
+from club.events import EventDetails
+
+record = EventDetails(client).read(
+    "Syracuse Fall Self-Pair Tournament",
+    event_id="3083592",
+    max_age_secs=3600,  # None accepts any cached age
+)
+```
+
+## CE task pool and request limits
+
+`--maxrequests` is a positive integer; delay and jitter are finite, nonnegative
+decimal seconds. Successive HTTP request starts are separated by at least
+`delay + uniform(0, jitter)` across a pool, not independently per worker. The first
+request can start immediately. The in-flight cap holds until the response body
+finishes. Authentication and redirect hops use the same limiter; transport-level
+automatic retries are disabled. Streaming responses are not supported.
+
+```python
+from concurrent.futures import as_completed
+from club.config import Options
+from club.events import EventDetails
+from club.tasks import CETaskPool
+
+options = Options(maxrequests=4, delay=0.25, jitter=0.25)
+# In CLI code, use load_options(parsed_args) to include YAML/credential defaults.
+events = [("3083592", "Syracuse Fall Self-Pair Tournament")]
+
+def details(client, event_id, title):
+    return EventDetails(client).read(title, event_id=event_id, max_age_secs=3600)
+
+with CETaskPool(options) as pool:
+    jobs = [pool.submit(details, event_id, title) for event_id, title in events]
+    # submit() returns immediately. Other work can run here.
+    for job in as_completed(jobs):
+        record = job.result()  # returns the record, or raises that task's exception
+```
+
+A task is any callable taking its worker's `ClubClient` first. Optionally wrap it
+as `CETask(name, operation)`. Standard Future methods support `done()`,
+`result(timeout=...)`, and cancellation before execution. Exiting the pool context
+waits for jobs and closes sessions; `close(cancel_pending=True)` cancels queued
+jobs and waits for running jobs. Tasks should not synchronously wait for other
+jobs in the same exhausted pool.
+
+Each worker owns a separate requests session and connection pool. Shared tokenfile
+locking coalesces successful login refreshes, and an older in-flight response cannot
+overwrite a newer tokenfile. A `ClubClient` instance is for one worker at a time;
+submit work through the pool instead of sharing a raw client between threads.
+
+A pool's limiter can be changed while it runs:
+
+```python
+pool.limiter.configure(maxrequests=2, delay=0.5, jitter=0.1)
+```
+
+Changes govern new starts; existing requests finish normally. Worker count defaults
+to the original maxrequests and does not resize; set `workers=` when constructing
+a pool if more task slots are needed. HTTP limits are shared **within one pool**;
+separate pools/processes have independent rate budgets. Cache and tokenfile locks,
+unlike the rate limiter, also coordinate separate processes. Reuse one pool for a
+batch. Server-side search state can still be shared through session cookies, so
+keep manager search/pagination sequences serial; independent event-detail GETs
+can run concurrently.
+
 ## Task guides
 
 - [Create session token via ClubExpress login](skills/create-session-token.md)
 - [Validate session token](skills/validate-session-token.md)
+- [Read cached event details](skills/read-event-details.md)
+- [Run concurrent CE tasks](skills/run-ce-tasks.md)
 
 These are project-local LLM task guides; they are not installed globally.
 

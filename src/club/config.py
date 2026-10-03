@@ -1,10 +1,12 @@
 """CLI > YAML > built-in defaults, shared by every subcommand."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import yaml
+
+from .tasks import validate_limits
 
 
 DEFAULT_CONFIG = "~/.config/club/club.yaml"
@@ -17,7 +19,10 @@ class Options:
     username: str | None = None
     password: str | None = None
     authmode: str = "auto"
-    tokenfile: Path = Path(DEFAULT_TOKENFILE).expanduser()
+    tokenfile: Path = field(default_factory=lambda: Path(DEFAULT_TOKENFILE).expanduser())
+    maxrequests: int = 4
+    delay: float = 0.25
+    jitter: float = 0.25
 
 
 def load_options(args):
@@ -33,12 +38,12 @@ def load_options(args):
             values = {}
         if not isinstance(values, dict):
             raise ValueError("Config must be a YAML mapping")
-    allowed = {"host", "username", "password", "authmode", "tokenfile"}
+    allowed = {"host", "username", "password", "authmode", "tokenfile", "maxrequests", "delay", "jitter"}
     if values.keys() - allowed:
         raise ValueError("Unknown config option(s): " + ", ".join(sorted(map(str, values.keys() - allowed))))
     values.update({k: v for k, v in vars(args).items() if k in allowed})
     for key, value in values.items():
-        if not isinstance(value, str):
+        if key not in {"maxrequests", "delay", "jitter"} and not isinstance(value, str):
             raise ValueError(f"Config option {key} must be a string")
     host = values.get("host", "https://www.usgo.org").rstrip("/")
     parsed = urlsplit(host)
@@ -48,4 +53,5 @@ def load_options(args):
     if values.get("authmode", "auto") not in {"auto", "fail"}:
         raise ValueError("Authmode must be auto or fail")
     values["tokenfile"] = Path(values.get("tokenfile", DEFAULT_TOKENFILE)).expanduser()
+    validate_limits(values.get("maxrequests", 4), values.get("delay", 0.25), values.get("jitter", 0.25))
     return Options(**values)
