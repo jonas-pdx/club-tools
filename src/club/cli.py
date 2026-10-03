@@ -2,11 +2,13 @@ import argparse
 import sys
 
 import requests
-import yaml
 
 from .events import EventDetails, EventDetailsError, DEFAULT_MAX_AGE, validate_max_age
 
 from .config import load_options
+from .event_manager import EventManager, EventManagementError, iso_date
+from .quick_events import QuickEvents, CATEGORIES, REGISTRATION, AUDIENCE
+from .output import render
 from .session import AuthError, ClubClient
 
 
@@ -21,6 +23,12 @@ def cache_age(value):
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
+def boolean(value):
+    if value.lower() not in {"true", "false"}:
+        raise argparse.ArgumentTypeError("Expected true or false")
+    return value.lower() == "true"
+
+
 def parser():
     shared = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
     shared.add_argument("--config", metavar="FILE", help="YAML defaults (default: ~/.config/club/club.yaml)")
@@ -32,18 +40,44 @@ def parser():
     shared.add_argument("--maxrequests", type=int, help="Maximum concurrent HTTP requests (default: 8)")
     shared.add_argument("--delay", type=float, help="Minimum seconds between request starts (default: 0.25)")
     shared.add_argument("--jitter", type=float, help="Maximum additional random seconds between starts (default: 0.25)")
+    shared.add_argument("--output", choices=["text", "color", "yaml", "json"], help="Output format (default: text; automatic color on a capable TTY)")
     root = argparse.ArgumentParser(prog="club", description="ClubExpress utilities for the American Go Association", parents=[shared])
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("login", parents=[shared], help="Create session token via ClubExpress login", description="Always authenticate and replace the saved session token, even in authmode fail.")
     commands.add_parser("check", parents=[shared], help="Validate session token", description="Validate the saved session; authenticate once if necessary unless authmode is fail.")
-    event = commands.add_parser("event", parents=[shared], help="Read cached event details, refreshing when needed")
-    event.add_argument("event_id", help="ClubExpress numeric event ID")
-    event.add_argument("--name", required=True, help="Event title for the human-readable cache filename")
-    event.add_argument("--max-age", "--max-age-secs", dest="max_age_secs", type=cache_age, default=DEFAULT_MAX_AGE, help="Maximum cache age in seconds (default: 86400); 0 refreshes, none accepts any age")
+    event = commands.add_parser("event", parents=[shared], help="List, create, and read events")
+    actions = event.add_subparsers(dest="event_command", required=True)
+    listing = actions.add_parser("ls", parents=[shared], help="All statuses and chapters, from today onward")
+    listing.add_argument("--after", type=iso_date, help="Inclusive earliest start date (YYYY-MM-DD; default: today)")
+    listing.add_argument("--before", type=iso_date, help="Inclusive latest finish date (YYYY-MM-DD)")
+    detail = actions.add_parser("show", parents=[shared], help="Read cached event details")
+    detail.add_argument("event_id")
+    detail.add_argument("--name", required=True)
+    detail.add_argument("--max-age", "--max-age-secs", dest="max_age_secs", type=cache_age, default=DEFAULT_MAX_AGE, help="Cache age in seconds; default 86400; none accepts any age")
+    add = actions.add_parser("add", parents=[shared], help="Create and verify a QuickEvent")
+    add.add_argument("--title", required=True)
+    add.add_argument("--starts-at", required=True, help="YYYY-MM-DD HH:MM:SS [+ZZZZ]; clock time preserved")
+    add.add_argument("--ends-at", help="YYYY-MM-DD HH:MM:SS [+ZZZZ], or time only; default: starts-at")
+    add.add_argument("--category", choices=CATEGORIES, required=True)
+    add.add_argument("--contact", help="AGA member number; default: no contact")
+    for option, default in [("show-contact-email", "everyone"), ("show-phone", "false"), ("show-cell", "false")]:
+        add.add_argument("--"+option, choices=AUDIENCE, default=default)
+    for option in ["notify-on-registration", "show-map-link"]:
+        add.add_argument("--"+option, type=boolean, default=False, metavar="true|false")
+    add.add_argument("--location-type", choices=["physical", "virtual"], default="physical")
+    add.add_argument("--registration", choices=REGISTRATION, default="optional")
+    for option in ["location", "address", "city", "state", "zip", "country", "phone", "url", "video-link", "meeting-id", "meeting-passcode", "registration-url", "registration-closes-at"]:
+        add.add_argument("--"+option)
     return root
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # Preserve the original `club event ID --name TITLE` spelling.
+    for i, token in enumerate(argv[:-1]):
+        if token == 'event' and argv[i+1].isdigit():
+            argv.insert(i+1, 'show')
+            break
     args = parser().parse_args(argv)
     client = None
     try:
@@ -51,19 +85,25 @@ def main(argv=None):
         client = ClubClient(options)
         if args.command == "login":
             client.login()
-            print("Session token created")
+            render({"message": "Session token created"}, options.output)
         elif args.command == "event":
-            record = EventDetails(client).read(args.name, event_id=args.event_id, max_age_secs=args.max_age_secs)
-            print(yaml.safe_dump(record, sort_keys=False, allow_unicode=True), end="")
+            if args.event_command == "ls":
+                record = EventManager(client).list(after=args.after, before=args.before)
+            elif args.event_command == "add":
+                names = {"title", "starts_at", "ends_at", "category", "contact", "show_contact_email", "show_phone", "show_cell", "notify_on_registration", "show_map_link", "location_type", "registration", "location", "address", "city", "state", "zip", "country", "phone", "url", "video_link", "meeting_id", "meeting_passcode", "registration_url", "registration_closes_at"}
+                record = QuickEvents(client).add(**{k: v for k, v in vars(args).items() if k in names})
+            else:
+                record = EventDetails(client).read(args.name, event_id=args.event_id, max_age_secs=args.max_age_secs)
+            render(record, options.output)
         else:
             client.check()
-            print("Session token valid")
+            render({"message": "Session token valid"}, options.output)
         return 0
-    except AuthError as exc:
+    except (AuthError, EventManagementError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     except (EventDetailsError, requests.RequestException):
-        print("Event details request failed", file=sys.stderr)
+        print("ClubExpress request failed", file=sys.stderr)
         return 1
     except ValueError as exc:
         print(str(exc), file=sys.stderr)

@@ -20,6 +20,7 @@ class Options:
     password: str | None = None
     authmode: str = "auto"
     tokenfile: Path = field(default_factory=lambda: Path(DEFAULT_TOKENFILE).expanduser())
+    output: str = "text"
     maxrequests: int = 8
     delay: float = 0.25
     jitter: float = 0.25
@@ -38,7 +39,7 @@ def load_options(args):
             values = {}
         if not isinstance(values, dict):
             raise ValueError("Config must be a YAML mapping")
-    allowed = {"host", "username", "password", "authmode", "tokenfile", "maxrequests", "delay", "jitter"}
+    allowed = {"host", "username", "password", "authmode", "tokenfile", "maxrequests", "delay", "jitter", "output"}
     if values.keys() - allowed:
         raise ValueError("Unknown config option(s): " + ", ".join(sorted(map(str, values.keys() - allowed))))
     values.update({k: v for k, v in vars(args).items() if k in allowed})
@@ -49,6 +50,8 @@ def load_options(args):
     parsed = urlsplit(host)
     if parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path:
         raise ValueError("Host must be an http(s) origin, e.g. https://www.usgo.org")
+    if values.get("output", "text") not in {"text", "color", "yaml", "json"}:
+        raise ValueError("Output must be text, color, yaml, or json")
     values["host"] = host
     if values.get("authmode", "auto") not in {"auto", "fail"}:
         raise ValueError("Authmode must be auto or fail")

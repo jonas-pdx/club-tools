@@ -33,6 +33,7 @@ Common options work before or after the subcommand:
 | `--maxrequests` | `maxrequests` | `8` simultaneous requests |
 | `--delay` | `delay` | `0.25` seconds |
 | `--jitter` | `jitter` | `0.25` seconds |
+| `--output` | `output` | `text` (automatic color on a capable TTY) |
 
 `--config` selects the YAML file and is not itself a YAML option. `~` expands to
 the current user's home. Relative paths resolve from the working directory.
@@ -80,6 +81,71 @@ ASP.NET form and its hidden fields over HTTPS, then checks for a logout control
 on the home page. An HTTP 200 response or a nonempty cookie jar alone is not
 accepted as proof of login. MFA/CAPTCHA flows are not implemented.
 
+## Event management
+
+```sh
+club event ls
+club event ls --after 2026-10-01 --before 2026-12-31 --output yaml
+club event add --title 'Example event' --starts-at '2034-03-14 10:00:00 -0700' \
+  --ends-at '16:30:00 -0700' --category tournament --location 'Example venue'
+```
+
+`ls` includes **all statuses, types, and chapters**, starting today in the local
+machine's timezone unless `--after` is supplied. Bounds are inclusive: start date
+on/after `--after`, finish date on/before `--before`. This is containment, not overlap.
+A cancelled or creating event can appear. All result pages are collected and their
+counts checked before output; a failed/inconsistent page produces an error, not a
+partial successful inventory. Full titles come from the manager's Share metadata.
+The list includes IDs, start dates, status, category, type, chapter, registration
+and waitlist counts/caps, and view URLs. Unknown capacities remain null, with raw
+CE text retained. It does not fetch every detail page or validate anonymous access.
+
+`add` creates a **QuickEvent** and reloads its editor and event-view URL to verify
+it. The required options are `--title`, `--starts-at`, and `--category`.
+Categories: `admin`, `chapter`, `livestream`, `onlineclass`, `tournament`, `usgc`.
+
+| Options | Meaning/default |
+| --- | --- |
+| `--ends-at` | Full date/time or time only (start date assumed); defaults to start |
+| `--contact` | AGA member number, resolved to CE ID; default no contact |
+| `--show-contact-email` | `false`, `everyone` (default), `members` |
+| `--show-phone`, `--show-cell` | Same audience choices; default `false` |
+| `--notify-on-registration` | `true`/`false`; default `false` |
+| `--location-type` | `physical` (default) or `virtual` |
+| `--location`, `--address`, `--city`, `--state`, `--zip`, `--country` | Venue/address; CE state/province and three-letter country codes, e.g. `WA`/`USA`, `ON`/`CAN` |
+| `--show-map-link` | `true`/`false`; default `false` |
+| `--phone`, `--url` | Venue phone and website |
+| `--video-link`, `--meeting-id`, `--meeting-passcode` | Conferencing fields |
+| `--registration` | `optional` (default), `recommended`, `required`, `required_by_close`, `rsvp`, `admins_only`, `unavailable`, `closed`, `external` |
+| `--registration-url` | Required for external registration; separate from venue `--url` |
+| `--registration-closes-at` | Required for `required_by_close`; same date/time syntax as start |
+
+Times use `YYYY-MM-DD HH:MM:SS [+ZZZZ]`. Without an offset, the local timezone is
+assumed. **Supplied wall-clock times are preserved, never shifted to another zone.**
+CE stores no timezone/offset and truncates seconds to minute precision; output
+reports these limitations. The registration closing control stores only a date,
+so its time/offset cannot be retained. Registration defaults to scope Everyone;
+RSVP enables CE's available response choices. Other QuickEvent settings retain
+CE's defaults (including visibility to everyone). No fees are collected by these
+QuickEvents. Creating an event does not register anyone or send an announcement.
+
+All successful commands support `--output text|color|yaml|json`, also configurable
+as `output:` in YAML. Text is human-readable, automatically colored on a capable
+TTY (`NO_COLOR` disables automatic color); `color` forces highlighting. YAML/JSON
+contain only structured data on stdout. Errors remain on stderr with nonzero exit.
+
+Writes are submitted once. If the connection fails after submission, inspect
+`event ls` before retrying: CE has no idempotency key and another `add` could create
+a duplicate. A verification error includes the saved event ID when known.
+
+The Python API also exposes `QuickEvents(client).edit(event_id,
+expected_title=..., **changes)` with the same option names, preserving omitted
+settings, and `.delete(event_id, expected_title=...)`. Deletion refuses a title
+mismatch or nonzero/unknown registration count. There are no edit/delete CLI
+subcommands yet. CE may continue rendering a deleted event's URL; deletion is
+verified by its disappearance from an all-status manager search, and the API
+reports whether the detail URL still renders. See [live findings](docs/quickevents.md).
+
 ## Cached event details
 
 ```sh
@@ -124,7 +190,7 @@ raw date/location text, and leaves timezone/public visibility unknown when not
 established. Manager-only fields such as lifecycle status/counts are not invented;
 merge these details with the inventory by event ID. Public URL validation is a
 separate operation, not implied by an authenticated detail fetch. The bulk inventory
-workflow described in [the investigation](docs/events-interface.md) is still a proposal.
+enrichment workflow described in [the investigation](docs/events-interface.md) remains a proposal; `event ls` implements the administrative inventory.
 
 The Python API supports injected caches/directories and fetchers:
 
@@ -198,6 +264,8 @@ can run concurrently.
 
 - [Create session token via ClubExpress login](skills/create-session-token.md)
 - [Validate session token](skills/validate-session-token.md)
+- [List events](skills/list-events.md)
+- [Create a QuickEvent](skills/create-quickevent.md)
 - [Read cached event details](skills/read-event-details.md)
 - [Run concurrent CE tasks](skills/run-ce-tasks.md)
 
