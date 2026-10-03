@@ -20,7 +20,7 @@ class Options:
     password: str | None = None
     authmode: str = "auto"
     tokenfile: Path = field(default_factory=lambda: Path(DEFAULT_TOKENFILE).expanduser())
-    maxrequests: int = 4
+    maxrequests: int = 8
     delay: float = 0.25
     jitter: float = 0.25
 
@@ -53,5 +53,5 @@ def load_options(args):
     if values.get("authmode", "auto") not in {"auto", "fail"}:
         raise ValueError("Authmode must be auto or fail")
     values["tokenfile"] = Path(values.get("tokenfile", DEFAULT_TOKENFILE)).expanduser()
-    validate_limits(values.get("maxrequests", 4), values.get("delay", 0.25), values.get("jitter", 0.25))
+    validate_limits(values.get("maxrequests", 8), values.get("delay", 0.25), values.get("jitter", 0.25))
     return Options(**values)

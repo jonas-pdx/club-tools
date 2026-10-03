@@ -30,7 +30,7 @@ Common options work before or after the subcommand:
 | `--password`, `-p` | `password` | none |
 | `--authmode`, `-a` | `authmode` | `auto` |
 | `--tokenfile`, `-t` | `tokenfile` | `~/.local/state/club/tokenfile` |
-| `--maxrequests` | `maxrequests` | `4` simultaneous requests |
+| `--maxrequests` | `maxrequests` | `8` simultaneous requests |
 | `--delay` | `delay` | `0.25` seconds |
 | `--jitter` | `jitter` | `0.25` seconds |
 
@@ -83,12 +83,14 @@ accepted as proof of login. MFA/CAPTCHA flows are not implemented.
 ## Cached event details
 
 ```sh
-club event 3083592 --name "Syracuse Fall Self-Pair Tournament" --max-age-secs 3600
-club event 3083592 --name "Syracuse Fall Self-Pair Tournament" --max-age-secs 0
+club event 3083592 --name "Syracuse Fall Self-Pair Tournament" --max-age 3600
+club event 3083592 --name "Syracuse Fall Self-Pair Tournament" --max-age 0
 ```
 
-The command emits YAML. Omit `--max-age-secs` to accept any valid cached age;
-use `0` to force a refresh. Positive values accept a record while its age is at
+The command emits YAML. `--max-age` defaults to `86400` seconds (24 hours);
+use `0` to force a refresh or `null` to accept any valid cached age.
+`--max-age-secs` remains an alias. The Python API also defaults to 86400 seconds
+and accepts explicit `None` for any age. Positive values accept a record while its age is at
 most that many seconds. A missing or malformed cache is refreshed in every mode.
 Cache hits perform no HTTP requests and require no session credentials, including
 in `authmode: fail`. Cache misses/refreshes obey the normal authentication policy.
@@ -151,7 +153,7 @@ from club.config import Options
 from club.events import EventDetails
 from club.tasks import CETaskPool
 
-options = Options(maxrequests=4, delay=0.25, jitter=0.25)
+options = Options(maxrequests=8, delay=0.25, jitter=0.25)
 # In CLI code, use load_options(parsed_args) to include YAML/credential defaults.
 events = [("3083592", "Syracuse Fall Self-Pair Tournament")]
 

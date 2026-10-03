@@ -18,7 +18,7 @@ running requests finish or hit their request timeout.
 
 `maxrequests` is the in-flight HTTP cap. `delay` is the minimum gap between request
 starts, plus uniformly random extra time up to `jitter`, both decimal seconds.
-Defaults: 4, 0.25, 0.25. They are global within a pool and cover login/redirects.
+Defaults: 8, 0.25, 0.25. They are global within a pool and cover login/redirects.
 Use the supplied client's session; creating raw requests sessions bypasses limits.
 Do not use streaming responses. Reconfigure the running limiter through
 `pool.limiter.configure(...)`; worker count is fixed at construction.

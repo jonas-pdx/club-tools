@@ -3,7 +3,7 @@ username: your-username
 password: "your-password"
 authmode: auto
 tokenfile: ~/.local/state/club/tokenfile
-maxrequests: 4
+maxrequests: 8
 # Minimum gap between HTTP request starts, plus uniform random jitter (seconds).
 delay: 0.25
 jitter: 0.25

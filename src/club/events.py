@@ -16,6 +16,7 @@ from .coordination import atomic_write, file_lock
 
 TIMESTAMP_FORMAT = '%Y-%m-%d %H:%M_%S %z'
 DEFAULT_CACHE = '~/.local/state/club/events'
+DEFAULT_MAX_AGE = 86400
 
 
 class EventDetailsError(Exception):
@@ -75,7 +76,7 @@ class EventCache:
         age = (self.now() - datetime.strptime(record['last_refreshed'], TIMESTAMP_FORMAT)).total_seconds()
         return 0 <= age <= max_age_secs
 
-    def read(self, event_name, *, event_id, fetch, max_age_secs=None):
+    def read(self, event_name, *, event_id, fetch, max_age_secs=DEFAULT_MAX_AGE):
         """Read details by name/ID; fetch() runs only on a missing/stale cache.
 
         Event ID disambiguates repeated titles and keeps renamed events identifiable.
@@ -201,7 +202,7 @@ class EventDetails:
         self.client = client
         self.cache = cache or EventCache(client.options.host)
 
-    def read(self, event_name, *, event_id, max_age_secs=None):
+    def read(self, event_name, *, event_id, max_age_secs=DEFAULT_MAX_AGE):
         return self.cache.read(event_name, event_id=event_id, max_age_secs=max_age_secs,
                                fetch=lambda: self._fetch(event_id))
 

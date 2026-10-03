@@ -26,7 +26,7 @@ class RequestLimiter:
     Limits may be changed while workers run. In-flight requests finish normally;
     new requests observe the updated cap and start interval.
     """
-    def __init__(self, maxrequests=4, delay=0.25, jitter=0.25):
+    def __init__(self, maxrequests=8, delay=0.25, jitter=0.25):
         self._condition = threading.Condition()
         self._active = 0
         self._last_start = None
