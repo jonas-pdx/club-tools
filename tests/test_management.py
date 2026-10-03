@@ -26,19 +26,20 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(values['choice'], 'b')
 
     def test_wall_time_and_same_date_end(self):
-        start = parse_datetime('2034-03-14 10:12:34 +0900')
+        start = parse_datetime('2034-03-14 10:12')
         self.assertEqual(start.hour, 10)
-        self.assertEqual(start.utcoffset().total_seconds(), 9*3600)
-        end = parse_datetime('11:13:35 -0700', start=start)
+        self.assertEqual(start.minute, 12)
+        self.assertIsNone(start.tzinfo)
+        end = parse_datetime('11:13', start=start)
         self.assertEqual(end.date(), start.date())
         self.assertEqual(end.hour, 11)
-        self.assertIsNotNone(parse_datetime('2034-03-14 10:00:00').tzinfo)
-        with self.assertRaises(ValueError):
-            parse_datetime('garbage')
+        for invalid in ['garbage', '2034-03-14 10:00:00', '2034-03-14 10:00 +0900', '2034-02-30 10:00', '2034-03-14 24:01']:
+            with self.subTest(value=invalid), self.assertRaises(ValueError):
+                parse_datetime(invalid)
 
     def test_time_widget_fields(self):
         fields = {}
-        set_time(fields, 'start', parse_datetime('2034-03-14 15:20:00 +0000'))
+        set_time(fields, 'start', parse_datetime('2034-03-14 15:20'))
         self.assertEqual(fields[P+'start_date_text'], '03/14/2034')
         self.assertEqual(fields[P+'start_time_picker'], '2034-03-14-15-20-00')
         self.assertEqual(fields[P+'start_time_picker$dateInput'], '3:20 PM')
@@ -56,7 +57,7 @@ class ManagementTests(unittest.TestCase):
     def test_shared_options_at_every_level(self):
         args = parser().parse_args(['--output','yaml','event','--output','json','ls','--output','color'])
         self.assertEqual(args.output, 'color')
-        args = parser().parse_args(['event','add','--title','test','--starts-at','2034-03-14 10:00:00','--category','admin'])
+        args = parser().parse_args(['event','add','--title','test','--starts-at','2034-03-14 10:00','--category','admin'])
         self.assertEqual(args.registration, 'optional')
         self.assertFalse(args.show_phone != 'false')
 
@@ -71,7 +72,7 @@ class ManagementTests(unittest.TestCase):
     def test_invalid_add_never_contacts_server(self):
         client = Mock()
         with patch('club.quick_events.file_lock', return_value=nullcontext()), self.assertRaisesRegex(ValueError, 'registration-url'):
-            QuickEvents(client).add(title='test',starts_at='2034-03-14 10:00:00',category='admin',registration='external')
+            QuickEvents(client).add(title='test',starts_at='2034-03-14 10:00',category='admin',registration='external')
         client.session.get.assert_not_called()
 
     def test_listing_keeps_full_title_status_and_na(self):

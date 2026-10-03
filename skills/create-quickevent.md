@@ -1,10 +1,10 @@
 # Create a ClubExpress QuickEvent
 
 Use when the user authorizes creation of a QuickEvent. Run `club event add --help`
-for options. Required: `--title`, `--starts-at 'YYYY-MM-DD HH:MM:SS [+ZZZZ]'`, and
+for options. Required: `--title`, `--starts-at 'YYYY-MM-DD HH:MM'`, and
 `--category admin|chapter|livestream|onlineclass|tournament|usgc`.
 
-`--ends-at` can contain only a time; it then uses the start date. When omitted it
+`--ends-at` can contain only `HH:MM`; it then uses the start date. When omitted it
 matches the start. CE preserves clock time but stores no UTC offset and only
 minute precision. `--contact` is an AGA number, not CE's internal member ID.
 Registration defaults to optional; no fees are collected. External registration

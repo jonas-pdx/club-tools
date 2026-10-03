@@ -56,8 +56,8 @@ def parser():
     detail.add_argument("--max-age", "--max-age-secs", dest="max_age_secs", type=cache_age, default=DEFAULT_MAX_AGE, help="Cache age in seconds; default 86400; none accepts any age")
     add = actions.add_parser("add", parents=[shared], help="Create and verify a QuickEvent")
     add.add_argument("--title", required=True)
-    add.add_argument("--starts-at", required=True, help="YYYY-MM-DD HH:MM:SS [+ZZZZ]; clock time preserved")
-    add.add_argument("--ends-at", help="YYYY-MM-DD HH:MM:SS [+ZZZZ], or time only; default: starts-at")
+    add.add_argument("--starts-at", required=True, help="YYYY-MM-DD HH:MM; clock time preserved")
+    add.add_argument("--ends-at", help="YYYY-MM-DD HH:MM, or HH:MM; default: starts-at")
     add.add_argument("--category", choices=CATEGORIES, required=True)
     add.add_argument("--contact", help="AGA member number; default: no contact")
     for option, default in [("show-contact-email", "everyone"), ("show-phone", "false"), ("show-cell", "false")]:

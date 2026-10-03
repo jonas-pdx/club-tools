@@ -27,7 +27,9 @@ Clock widgets require both `*_time_picker` values in `YYYY-MM-DD-HH-MM-SS` form
 and their `$dateInput` and `_dateInput_ClientState` fields. CE stores only minutes,
 even when a seconds-bearing display value and state are submitted. There is no
 QuickEvent timezone control. The implementation preserves the user's supplied
-clock time, reports truncated seconds, and does not claim CE retained an offset.
+clock time and accepts/returns `YYYY-MM-DD HH:MM` (or `HH:MM` for a same-date
+finish). Seconds and offsets are rejected by the CLI/Python API; the internal
+widget protocol still requires seconds, supplied as `00`.
 Multi-day finish dates are supported by this installation.
 
 Venue website is a URL-encoded anchor in `location_info_link`, not a normal URL

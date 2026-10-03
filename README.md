@@ -86,8 +86,8 @@ accepted as proof of login. MFA/CAPTCHA flows are not implemented.
 ```sh
 club event ls
 club event ls --after 2026-10-01 --before 2026-12-31 --output yaml
-club event add --title 'Example event' --starts-at '2034-03-14 10:00:00 -0700' \
-  --ends-at '16:30:00 -0700' --category tournament --location 'Example venue'
+club event add --title 'Example event' --starts-at '2034-03-14 10:00' \
+  --ends-at '16:30' --category tournament --location 'Example venue'
 ```
 
 `ls` includes **all statuses, types, and chapters**, starting today in the local
@@ -120,11 +120,11 @@ Categories: `admin`, `chapter`, `livestream`, `onlineclass`, `tournament`, `usgc
 | `--registration-url` | Required for external registration; separate from venue `--url` |
 | `--registration-closes-at` | Required for `required_by_close`; same date/time syntax as start |
 
-Times use `YYYY-MM-DD HH:MM:SS [+ZZZZ]`. Without an offset, the local timezone is
-assumed. **Supplied wall-clock times are preserved, never shifted to another zone.**
-CE stores no timezone/offset and truncates seconds to minute precision; output
-reports these limitations. The registration closing control stores only a date,
-so its time/offset cannot be retained. Registration defaults to scope Everyone;
+Times use `YYYY-MM-DD HH:MM`; `--ends-at` also accepts `HH:MM`.
+Supplied wall-clock times are preserved. Seconds and UTC offsets are not accepted,
+since CE does not retain them. Creation/edit output uses the same minute precision.
+The registration closing control stores only a date; output reports that its time
+cannot be retained. Registration defaults to scope Everyone;
 RSVP enables CE's available response choices. Other QuickEvent settings retain
 CE's defaults (including visibility to everyone). No fees are collected by these
 QuickEvents. Creating an event does not register anyone or send an announcement.

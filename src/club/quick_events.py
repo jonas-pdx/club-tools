@@ -22,16 +22,14 @@ TEXT_FIELDS = {'title': 'title_text', 'location': 'location_text', 'address': 'a
 
 
 def parse_datetime(value, *, start=None):
-    if start is not None and re.match(r'^\d{2}:\d{2}:\d{2}(?: |$)', value):
+    if start is not None and re.fullmatch(r'\d{2}:\d{2}', value):
         value = start.strftime('%Y-%m-%d ') + value
-    for fmt in ['%Y-%m-%d %H:%M:%S %z', '%Y-%m-%d %H:%M:%S']:
-        try:
-            result = datetime.strptime(value, fmt)
-            # astimezone handles the system timezone's DST at the event date.
-            return result if result.tzinfo else result.astimezone()
-        except ValueError:
-            pass
-    raise ValueError('Date/time must use YYYY-MM-DD HH:MM:SS [+ZZZZ]')
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}', value):
+        raise ValueError('Date/time must use YYYY-MM-DD HH:MM')
+    try:
+        return datetime.strptime(value, '%Y-%m-%d %H:%M')
+    except ValueError as exc:
+        raise ValueError('Date/time must use YYYY-MM-DD HH:MM with a valid date and time') from exc
 
 
 def set_time(fields, kind, value):
@@ -120,7 +118,7 @@ class QuickEvents:
                 raise EventManagementError('Existing category is not supported')
             for key, kind in [('starts_at','start'), ('ends_at','finish')]:
                 day = datetime.strptime(fields[P+kind+'_date_text'], '%m/%d/%Y').strftime('%Y-%m-%d')
-                values[key] = day+' '+fields[P+kind+'_time_picker'][-8:].replace('-', ':')
+                values[key] = day+' '+fields[P+kind+'_time_picker'][-8:-3].replace('-', ':')
             values['registration'] = next(k for k,v in REGISTRATION.items() if v == fields[P+'registration_type_dropdown'])
             values['location_type'] = 'virtual' if 'virtual' in fields[P+'location_type'] else 'physical'
             for key, field in [('show_contact_email','show_contact_email_radiobuttonlist'), ('show_phone','show_contact_phone_radiobuttonlist'), ('show_cell','show_contact_cell_phone_radiobuttonlist')]:
@@ -133,7 +131,7 @@ class QuickEvents:
             values['contact'] = contact[1] if contact else None
             values['registration_url'] = fields.get(P+'registration_url_text')
             if fields.get(P+'close_date_text'):
-                values['registration_closes_at'] = datetime.strptime(fields[P+'close_date_text'], '%m/%d/%Y').strftime('%Y-%m-%d 00:00:00')
+                values['registration_closes_at'] = datetime.strptime(fields[P+'close_date_text'], '%m/%d/%Y').strftime('%Y-%m-%d 00:00')
             values.update(changes)
             return self._save(values, event_id=event_id)
 
@@ -141,10 +139,7 @@ class QuickEvents:
         start = parse_datetime(values['starts_at'])
         end = parse_datetime(values['ends_at'], start=start) if values.get('ends_at') else start
         warnings = []
-        if start.second or end.second:
-            warnings.append('ClubExpress stores minute precision; seconds were truncated.')
-        start, end = start.replace(second=0), end.replace(second=0)
-        if end.replace(tzinfo=None) < start.replace(tzinfo=None):
+        if end < start:
             raise ValueError('--ends-at must not precede --starts-at in CE wall-clock time')
         if not values['title'].strip():
             raise ValueError('--title must not be empty')
@@ -198,7 +193,7 @@ class QuickEvents:
         set_time(fields, 'start', start); set_time(fields, 'finish', end)
         self._registration_fields(fields, values, soup)
         if registration == 'required_by_close':
-            warnings.append('ClubExpress stores the registration closing date without a time or UTC offset.')
+            warnings.append('ClubExpress stores the registration closing date without a time.')
         expected.update({k: v for k, v in fields.items() if k in {P+"registration_url_text", P+"close_date_text", P+"registrant_type_dropdown"}})
         # Check posted select values before performing the write.
         for select in soup.select('select[name]'):
@@ -236,8 +231,7 @@ class QuickEvents:
             if mismatches:
                 raise EventManagementError(f'Event {event_id} was saved but verification failed for: '+', '.join(mismatches)+f'. Inspect {view_url}; do not repeat add.')
             return {'id': event_id, 'title': values['title'], 'type': 'QuickEvent', 'verified': True,
-                    'starts_at': start.strftime('%Y-%m-%d %H:%M:%S'), 'ends_at': end.strftime('%Y-%m-%d %H:%M:%S'),
-                    'timezone_note': 'Clock time preserved; ClubExpress QuickEvents do not store the supplied UTC offset.',
+                    'starts_at': start.strftime('%Y-%m-%d %H:%M'), 'ends_at': end.strftime('%Y-%m-%d %H:%M'),
                     'warnings': warnings, 'links': {'view': view_url}}
         except (requests.RequestException, ValueError) as exc:
             raise EventManagementError(f'Event {event_id} was saved but verification could not complete; inspect its URL before retrying') from exc
