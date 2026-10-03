@@ -99,7 +99,7 @@ returns a popup-close/opener-refresh script.
 The old detail URL can still render after deletion; the observed behavior does
 not establish whether this is caching or soft deletion. Verify disappearance from
 the **all-status manager inventory**, not just the public URL. The library also
-reports `detail_url_still_accessible`. It requires an exact expected title and
+reports `detail_url_still_accessible`. It checks an expected title when supplied and requires
 zero registrations before deletion. It never follows `action=reset`.
 
 ## Listing and output
@@ -134,3 +134,28 @@ pre-existing IDs, no changes to their listed statuses/categories/types/chapters,
 and no remaining test entries. The earlier inventory's Notification had a null
 ID because its exploratory parser required a View link; its original saved
 manager row establishes ID 2866899 for comparison. Automated suite: 46 tests pass.
+
+## CLI update and removal follow-up
+
+Implemented `club event update ID` using the same options as `add`, with parser
+defaults suppressed so omitted options are preserved. At least one event option
+is required. `club event rm ID` uses the existing verified deletion workflow.
+Both invalidate matching host/ID detail caches. Expected-title checks remain
+available as an optional Python API guard.
+
+Live CLI tests used throwaways 3089744–3089747 dated March 14, 2034. Tested each
+requested option independently, including dates, contact/audiences, physical and
+virtual location fields, country/province/postcode, conferencing, registration
+mode, registration URL, and closing date. Mode transitions requiring dependent
+values were submitted together; URL and closing-date changes were then tested
+individually. Explicit false values, empty location, and `--contact none` were
+also exercised. Fresh editor reads checked saved settings after updates.
+
+Two findings were incorporated: unchanged contacts must preserve CE's internal ID
+without re-resolving their display name, and removing a contact resets CE's three
+contact visibility settings. The latter is reported as a warning; incompatible
+explicit visibility options with contact removal are rejected. Other omitted
+settings are preserved. All four test events were removed using `event rm`.
+Automated coverage includes partial-option dispatch, no-option rejection,
+contact preservation, deletion with registrations refused, and cache invalidation
+scoped to host/ID. The suite passes 59 tests.

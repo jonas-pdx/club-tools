@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 import requests
 from bs4 import BeautifulSoup
 from .forms import form_fields
+from .events import EventCache
 from .coordination import file_lock
 from .event_manager import EventManagementError, EventManager, P
 
@@ -100,15 +101,16 @@ class QuickEvents:
         return matches[0]
 
     def add(self, **values):
+        self._validate_dependent_changes(values, values.get("registration", "optional"))
         with file_lock(str(self.client.options.tokenfile) + '.events-write.lock'):
             return self._save(values)
 
-    def edit(self, event_id, *, expected_title, **changes):
+    def edit(self, event_id, *, expected_title=None, **changes):
         """Edit a QuickEvent using the same option names as add; preserve omitted settings."""
         with file_lock(str(self.client.options.tokenfile) + '.events-write.lock'):
-            _, response = self.get_form(event_id)
+            edit_url, response = self.get_form(event_id)
             fields = form_fields(response.text)
-            if fields.get(P+'title_text') != expected_title:
+            if expected_title is not None and fields.get(P+'title_text') != expected_title:
                 raise ValueError('Event title does not match; edit refused')
             soup = BeautifulSoup(response.text, 'html.parser')
             category = soup.select_one('#ctl00_ctl00_category_dropdown option[selected]')
@@ -125,17 +127,24 @@ class QuickEvents:
                 values[key] = next(k for k,v in AUDIENCE.items() if v == fields[P+field])
             for key, field in [('notify_on_registration','notify_checkbox'), ('show_map_link','show_map_link_checkbox')]:
                 values[key] = P+field in fields
-            contact = re.search(r'\((\d+)\)$', fields.get(P+'member_name', ''))
-            if fields.get(P+'member_id') != '-1' and not contact:
-                raise EventManagementError('Cannot resolve existing contact AGA ID; edit refused')
-            values['contact'] = contact[1] if contact else None
             values['registration_url'] = fields.get(P+'registration_url_text')
             if fields.get(P+'close_date_text'):
                 values['registration_closes_at'] = datetime.strptime(fields[P+'close_date_text'], '%m/%d/%Y').strftime('%Y-%m-%d 00:00')
+            self._validate_dependent_changes(changes, changes.get("registration", values["registration"]))
+            if 'contact' in changes and changes['contact'] is None:
+                for key, default in [('show_contact_email', 'everyone'), ('show_phone', 'false'), ('show_cell', 'false')]:
+                    if key in changes and changes[key] != default:
+                        raise ValueError('Contact removal resets visibility; contact visibility requires a contact')
             values.update(changes)
-            return self._save(values, event_id=event_id)
+            return self._save(values, event_id=event_id, existing=(edit_url, response), contact_unchanged="contact" not in changes)
 
-    def _save(self, values, event_id=None):
+    @staticmethod
+    def _validate_dependent_changes(changes, registration):
+        for key, mode in [('registration_url', 'external'), ('registration_closes_at', 'required_by_close')]:
+            if key in changes and changes[key] is not None and registration != mode:
+                raise ValueError(f'--{key.replace("_", "-")} requires --registration {mode} or an event already using that mode')
+
+    def _save(self, values, event_id=None, *, existing=None, contact_unchanged=False):
         start = parse_datetime(values['starts_at'])
         end = parse_datetime(values['ends_at'], start=start) if values.get('ends_at') else start
         warnings = []
@@ -151,7 +160,7 @@ class QuickEvents:
             raise ValueError('--registration external requires --registration-url')
         if registration == 'required_by_close' and not values.get('registration_closes_at'):
             raise ValueError('--registration required_by_close requires --registration-closes-at')
-        url, response = self.get_form(event_id)
+        url, response = existing or self.get_form(event_id)
         fields = form_fields(response.text)
         if values.get('country') and values['country'] != fields.get(P+'country_dropdown'):
             fields[P+'country_dropdown'] = values['country']
@@ -175,8 +184,18 @@ class QuickEvents:
                                     ('show_phone','show_contact_phone_radiobuttonlist','false'),
                                     ('show_cell','show_contact_cell_phone_radiobuttonlist','false')]:
             expected[P+field] = AUDIENCE[values.get(key, default)]
-        member_id, member_name = self.resolve_contact(values['contact']) if values.get('contact') else ('-1','')
+        if contact_unchanged:
+            member_id, member_name = fields[P+'member_id'], fields.get(P+'member_name', '')
+        else:
+            member_id, member_name = self.resolve_contact(values['contact']) if values.get('contact') else ('-1','')
         expected[P+'member_id'] = member_id
+        if event_id is not None and not contact_unchanged and member_id == '-1':
+            # CE removes the contact-specific settings together with the contact.
+            for field, default in [('show_contact_email_radiobuttonlist', '1'),
+                                   ('show_contact_phone_radiobuttonlist', '0'),
+                                   ('show_contact_cell_phone_radiobuttonlist', '0')]:
+                expected[P+field] = default
+            warnings.append('Removing the contact resets contact email/phone/cell visibility to CE defaults.')
         fields[P+'member_name'] = member_name
         expected[P+'location_type'] = 'location_type_'+values.get('location_type','physical')+'_radiobutton'
         for key, field in [('notify_on_registration','notify_checkbox'), ('show_map_link','show_map_link_checkbox')]:
@@ -207,6 +226,7 @@ class QuickEvents:
             raise EventManagementError('QuickEvent edit response ID mismatch; inspect the original event before retrying')
         if not event_id or not event_id.isdigit() or parse_qs(urlsplit(response.url).query).get('page_id') != ['4091']:
             raise EventManagementError('QuickEvent was not confirmed saved; check form validation and listing before retrying')
+        EventCache(self.client.options.host).invalidate(event_id)
         try:
             _, saved = self.get_form(event_id)
             actual = form_fields(saved.text)
@@ -260,7 +280,7 @@ class QuickEvents:
                 set_time(fields, 'cancellation_cutoff', close.replace(second=0))
                 fields[P+'cancellation_cutoff_date_textbox'] = close.strftime('%m/%d/%Y')
 
-    def delete(self, event_id, *, expected_title):
+    def delete(self, event_id, *, expected_title=None):
         """Delete an explicitly identified QuickEvent; refuse title mismatch or registrants."""
         with file_lock(str(self.client.options.tokenfile) + '.events-write.lock'):
             return self._delete(event_id, expected_title=expected_title)
@@ -268,8 +288,9 @@ class QuickEvents:
     def _delete(self, event_id, *, expected_title):
         _, response = self.get_form(event_id)
         fields = form_fields(response.text)
-        if fields.get(P+'title_text') != expected_title:
+        if expected_title is not None and fields.get(P+'title_text') != expected_title:
             raise ValueError('Event title does not match; deletion refused')
+        expected_title = fields[P+'title_text']
         if fields.get(P+'rsvp_or_registration_count') != '0':
             raise ValueError('Event has registrations or unknown registration count; deletion refused')
         event_date = datetime.strptime(fields[P+'start_date_text'], '%m/%d/%Y').date()
@@ -296,5 +317,6 @@ class QuickEvents:
         inventory = EventManager(self.client).list(after=event_date)
         if any(event['id'] == str(event_id) for event in inventory['events']):
             raise EventManagementError('Event still listed after deletion')
+        EventCache(self.client.options.host).invalidate(event_id)
         return {'id': str(event_id), 'title': expected_title, 'deleted': True,
                 'detail_url_still_accessible': still_visible}

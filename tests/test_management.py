@@ -143,3 +143,80 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(records[0]['id'], '42')
         self.assertEqual(records[0]['type']['value'], 'notification')
         self.assertIsNone(records[0]['links']['view'])
+
+    def test_update_parser_omits_all_unspecified_event_options(self):
+        args = vars(parser().parse_args(['event','update','42','--show-phone','false','--location','']))
+        self.assertEqual(args, {'command':'event','event_command':'update','event_id':'42','show_phone':'false','location':''})
+        self.assertEqual(parser().parse_args(['event','rm','42']).event_id,'42')
+
+    def test_update_dispatch_preserves_false_empty_and_none(self):
+        from contextlib import redirect_stdout, redirect_stderr
+        from club.config import Options
+        with patch('club.cli.load_options',return_value=Options()), patch('club.cli.ClubClient'), patch('club.cli.QuickEvents') as factory:
+            manager = factory.return_value
+            manager.edit.return_value = {'id':'42','verified':True}
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main(['event','update','42','--notify-on-registration','false','--location','','--contact','none']),0)
+            manager.edit.assert_called_once_with('42',notify_on_registration=False,location='',contact=None)
+            manager.edit.reset_mock()
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main(['event','update','42']),2)
+            manager.edit.assert_not_called()
+            manager.delete.return_value = {'id':'42','deleted':True}
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(main(['event','rm','42']),0)
+            manager.delete.assert_called_once_with('42')
+
+    def test_cache_invalidation_is_scoped_to_host_and_id(self):
+        import tempfile
+        from pathlib import Path
+        from club.events import EventCache
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = EventCache(directory=tmp)
+            old = cache.path_for('old name','42'); old.write_text('old')
+            other_id = cache.path_for('other','43'); other_id.write_text('keep')
+            other_host = EventCache(host='https://example.org',directory=tmp).path_for('same id','42'); other_host.write_text('keep')
+            cache.invalidate('42')
+            self.assertFalse(old.exists())
+            self.assertTrue(other_id.exists())
+            self.assertTrue(other_host.exists())
+
+    def test_edit_preserves_contact_without_requiring_aga_number_in_name(self):
+        import tempfile
+        from pathlib import Path
+        from html import escape
+        values = {'title_text':'Original','start_date_text':'3/14/2034','finish_date_text':'3/14/2034',
+                  'start_time_picker':'2034-03-14-10-00-00','finish_time_picker':'2034-03-14-12-00-00',
+                  'registration_type_dropdown':'0','location_type':'location_type_physical_radiobutton',
+                  'show_contact_email_radiobuttonlist':'2','show_contact_phone_radiobuttonlist':'1',
+                  'show_contact_cell_phone_radiobuttonlist':'0','member_id':'7789300','member_name':'Acres, Jonas'}
+        document = ''.join(f'<input name="{P}{k}" value="{escape(v)}">' for k,v in values.items())
+        document += '<select id="ctl00_ctl00_category_dropdown" name="ctl00$ctl00$category_dropdown"><option selected value="44569">Admin</option></select>'
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Mock(); client.options.tokenfile = Path(tmp)/'token'
+            manager = QuickEvents(client)
+            response = SimpleNamespace(text=document)
+            with patch.object(manager,'get_form',return_value=('edit-url',response)), patch.object(manager,'_save',return_value={'verified':True}) as save:
+                self.assertEqual(manager.edit('42',show_phone='false'),{'verified':True})
+            saved_values = save.call_args.args[0]
+            self.assertEqual(saved_values['show_phone'],'false')
+            self.assertEqual(saved_values['show_contact_email'],'members')
+            self.assertEqual(saved_values['starts_at'],'2034-03-14 10:00')
+            self.assertEqual(saved_values['ends_at'],'2034-03-14 12:00')
+            self.assertTrue(save.call_args.kwargs['contact_unchanged'])
+            self.assertIs(save.call_args.kwargs['existing'][1],response)
+
+    def test_dependent_options_do_not_silently_noop(self):
+        for changes in [{'registration_url':'https://example.org'}, {'registration_closes_at':'2034-03-13 17:00'}]:
+            with self.assertRaises(ValueError):
+                QuickEvents._validate_dependent_changes(changes, 'optional')
+        QuickEvents._validate_dependent_changes({'registration_url':'https://example.org'}, 'external')
+
+    def test_rm_without_title_still_refuses_registrations(self):
+        client = Mock()
+        manager = QuickEvents(client)
+        response = SimpleNamespace(text='<input name="ctl00$ctl00$title_text" value="Test"><input name="ctl00$ctl00$rsvp_or_registration_count" value="1">')
+        with patch.object(manager,'get_form',return_value=('url',response)):
+            with self.assertRaisesRegex(ValueError,'registrations'):
+                manager._delete('42',expected_title=None)
+        client.session.post.assert_not_called()

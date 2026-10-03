@@ -50,6 +50,13 @@ class EventCache:
     def path_for(self, event_name, event_id):
         return self.directory / (event_slug(event_name) + self._suffix(event_id))
 
+    def invalidate(self, event_id):
+        suffix = self._suffix(event_id)
+        lock = self.directory / '.locks' / (str(event_id) + self.host_suffix + '.lock')
+        with file_lock(lock):
+            for path in self.directory.glob('*' + suffix):
+                path.unlink(missing_ok=True)
+
     def _load(self, event_name, event_id):
         preferred = self.path_for(event_name, event_id)
         candidates = [preferred] + sorted(self.directory.glob('*' + self._suffix(event_id)))

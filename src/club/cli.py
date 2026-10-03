@@ -50,7 +50,7 @@ def parser():
     chapter_actions = chapter.add_subparsers(dest="chapter_command", required=True)
     chapter_ls = chapter_actions.add_parser("ls", parents=[shared], help="List all public chapters with cached details")
     chapter_ls.add_argument("--max-age", "--max-age-secs", dest="max_age_secs", type=cache_age, default=DEFAULT_MAX_AGE, help="Cache age in seconds; default 86400; 0 refreshes; none accepts any age")
-    event = commands.add_parser("event", parents=[shared], help="List, create, and read events")
+    event = commands.add_parser("event", parents=[shared], help="List, create, update, remove, and read events")
     actions = event.add_subparsers(dest="event_command", required=True)
     listing = actions.add_parser("ls", parents=[shared], help="All statuses and chapters, from today onward")
     listing.add_argument("--after", type=iso_date, help="Inclusive earliest start date (YYYY-MM-DD; default: today)")
@@ -59,20 +59,27 @@ def parser():
     detail.add_argument("event_id")
     detail.add_argument("--name", required=True)
     detail.add_argument("--max-age", "--max-age-secs", dest="max_age_secs", type=cache_age, default=DEFAULT_MAX_AGE, help="Cache age in seconds; default 86400; none accepts any age")
-    add = actions.add_parser("add", parents=[shared], help="Create and verify a QuickEvent")
-    add.add_argument("--title", required=True)
-    add.add_argument("--starts-at", required=True, help="YYYY-MM-DD HH:MM; clock time preserved")
-    add.add_argument("--ends-at", help="YYYY-MM-DD HH:MM, or HH:MM; default: starts-at")
-    add.add_argument("--category", choices=CATEGORIES, required=True)
-    add.add_argument("--contact", help="AGA member number; default: no contact")
-    for option, default in [("show-contact-email", "everyone"), ("show-phone", "false"), ("show-cell", "false")]:
-        add.add_argument("--"+option, choices=AUDIENCE, default=default)
-    for option in ["notify-on-registration", "show-map-link"]:
-        add.add_argument("--"+option, type=boolean, default=False, metavar="true|false")
-    add.add_argument("--location-type", choices=["physical", "virtual"], default="physical")
-    add.add_argument("--registration", choices=REGISTRATION, default="optional")
-    for option in ["location", "address", "city", "state", "zip", "country", "phone", "url", "video-link", "meeting-id", "meeting-passcode", "registration-url", "registration-closes-at"]:
-        add.add_argument("--"+option)
+    for action in ['add', 'update']:
+        creating = action == 'add'
+        add = actions.add_parser(action, parents=[shared], argument_default=argparse.SUPPRESS,
+                                 help='Create a QuickEvent' if creating else 'Update only specified QuickEvent settings')
+        if not creating:
+            add.add_argument('event_id')
+        add.add_argument("--title", required=creating)
+        add.add_argument("--starts-at", required=creating, help="YYYY-MM-DD HH:MM; clock time preserved")
+        add.add_argument("--ends-at", help="YYYY-MM-DD HH:MM, or HH:MM; " + ("default: starts-at" if creating else "omitted: preserve saved finish"))
+        add.add_argument("--category", choices=CATEGORIES, required=creating)
+        add.add_argument("--contact", help="AGA member number, or none to clear the contact")
+        for option, default in [("show-contact-email", "everyone"), ("show-phone", "false"), ("show-cell", "false")]:
+            add.add_argument("--"+option, choices=AUDIENCE, default=default if creating else argparse.SUPPRESS)
+        for option in ["notify-on-registration", "show-map-link"]:
+            add.add_argument("--"+option, type=boolean, default=False if creating else argparse.SUPPRESS, metavar="true|false")
+        add.add_argument("--location-type", choices=["physical", "virtual"], default="physical" if creating else argparse.SUPPRESS)
+        add.add_argument("--registration", choices=REGISTRATION, default="optional" if creating else argparse.SUPPRESS)
+        for option in ["location", "address", "city", "state", "zip", "country", "phone", "url", "video-link", "meeting-id", "meeting-passcode", "registration-url", "registration-closes-at"]:
+            add.add_argument("--"+option)
+    remove = actions.add_parser('rm', parents=[shared], help='Delete a QuickEvent without registrations')
+    remove.add_argument('event_id')
     return root
 
 
@@ -96,9 +103,20 @@ def main(argv=None):
         elif args.command == "event":
             if args.event_command == "ls":
                 record = EventManager(client).list(after=args.after, before=args.before)
-            elif args.event_command == "add":
+            elif args.event_command in {"add", "update"}:
                 names = {"title", "starts_at", "ends_at", "category", "contact", "show_contact_email", "show_phone", "show_cell", "notify_on_registration", "show_map_link", "location_type", "registration", "location", "address", "city", "state", "zip", "country", "phone", "url", "video_link", "meeting_id", "meeting_passcode", "registration_url", "registration_closes_at"}
-                record = QuickEvents(client).add(**{k: v for k, v in vars(args).items() if k in names})
+                changes = {k: v for k, v in vars(args).items() if k in names}
+                if changes.get('contact') == 'none':
+                    changes['contact'] = None
+                manager = QuickEvents(client)
+                if args.event_command == 'update':
+                    if not changes:
+                        raise ValueError('event update requires at least one event option')
+                    record = manager.edit(args.event_id, **changes)
+                else:
+                    record = manager.add(**changes)
+            elif args.event_command == 'rm':
+                record = QuickEvents(client).delete(args.event_id)
             else:
                 record = EventDetails(client).read(args.name, event_id=args.event_id, max_age_secs=args.max_age_secs)
             render(record, options.output)

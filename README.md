@@ -138,13 +138,37 @@ Writes are submitted once. If the connection fails after submission, inspect
 `event ls` before retrying: CE has no idempotency key and another `add` could create
 a duplicate. A verification error includes the saved event ID when known.
 
-The Python API also exposes `QuickEvents(client).edit(event_id,
-expected_title=..., **changes)` with the same option names, preserving omitted
-settings, and `.delete(event_id, expected_title=...)`. Deletion refuses a title
-mismatch or nonzero/unknown registration count. There are no edit/delete CLI
-subcommands yet. CE may continue rendering a deleted event's URL; deletion is
-verified by its disappearance from an all-status manager search, and the API
-reports whether the detail URL still renders. See [live findings](docs/quickevents.md).
+Update a QuickEvent by ID, specifying only the fields to change:
+
+```sh
+club event update 123456 --title 'New title'
+club event update 123456 --show-phone false --notify-on-registration false
+club event update 123456 --location '' --contact none
+club event rm 123456
+```
+
+`update` accepts the same event options as `add`, with none required individually;
+at least one must be supplied. Omitted options retain their saved values, including
+contact, dates, registration settings, and rich description. Explicit `false`
+values turn toggles off, empty strings clear text fields, and `--contact none`
+removes the contact. CE also resets its contact visibility settings on removal;
+the command reports that dependent reset. A time-only `--ends-at` uses the saved start date (or the new
+start date when supplied in the same command). Changing a start never silently
+moves the end: the resulting dates must remain valid. Country/state/postal code
+and registration mode/dependent fields must also form a valid combination; supply
+related options together when needed. For example, switching to external
+registration requires `--registration external --registration-url https://...`.
+Subsequent changes to that URL can be made alone.
+
+`rm` deletes the identified QuickEvent and verifies disappearance from the
+all-status manager listing. It refuses nonzero or unknown registration counts.
+CE may continue rendering a deleted event's old URL; output reports that behavior.
+Both commands invalidate local detail caches for that event ID and host.
+
+The Python methods are `QuickEvents(client).edit(event_id, **changes)` and
+`.delete(event_id)`. Both additionally accept `expected_title=...` as an optional
+identity check. Writes are not automatically retried. See
+[live findings](docs/quickevents.md).
 
 ## Cached event details
 
@@ -312,6 +336,7 @@ can run concurrently.
 - [Validate session token](skills/validate-session-token.md)
 - [List events](skills/list-events.md)
 - [Create a QuickEvent](skills/create-quickevent.md)
+- [Update or remove a QuickEvent](skills/update-remove-quickevent.md)
 - [Read cached event details](skills/read-event-details.md)
 - [Run concurrent CE tasks](skills/run-ce-tasks.md)
 
