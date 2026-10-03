@@ -274,6 +274,67 @@ roughly a minute with the default request spacing.
 Python callers can use `Chapters(client).list(max_age_secs=86400)` and inject a
 `ChapterCache(host, directory=...)` for an isolated cache.
 
+## Chapter management
+
+```sh
+club chapter add --parent Texas --name 'Example Go Club' --description 'Meet Tuesdays'
+club chapter update 1234567 --description 'Meet Wednesdays' --url 'https://example.org/'
+club chapter update 1234567 --description '' --url ''
+club chapter rm 1234567
+```
+
+`update` and `rm` require the **internal CE chapter ID** returned by `add` or
+`chapter ls`, never a name or Chapter Number. Omitted update options are preserved;
+an empty string clears an optional text field. All commands support the shared
+`--output text|color|yaml|json` settings and normal CE authentication.
+
+`add` requires `--name` and `--parent` (the full parent state-group name or its
+internal CE ID). It creates a **Pending** chapter, so it will not yet appear in the
+public `chapter ls` directory. Creation selects the existing **Master Membership
+Dues** financial account and no committee, and leaves mobile-channel creation
+unchecked. It fails if that existing account cannot be identified. It does not
+create an account, committee, or channel. CE assigns a timezone if the new form
+leaves it unspecified; the result includes its ID. Activation remains a manual
+CE action.
+
+Supported details are `--name`, `--short-name`, `--number` (editable Chapter Number,
+not the internal ID), `--address`, `--address2`, `--city`, `--state` (postal state
+code), `--zip`, `--latitude`, `--longitude`, `--contact-name`, `--contact-title`,
+`--phone`, `--fax`, `--email`, `--url`, and `--description`. Coordinates must be
+supplied together and be finite numbers within geographic bounds. CE field
+lengths and current select choices are checked before submission. The new form's
+country default is retained; existing country values are preserved. There are no
+options for status, parent changes on update, country changes, membership approval,
+renewal notices, financial settings, committee settings, fees, private notes, or
+administrator assignments.
+
+Writes use a fresh authenticated admin tree (including pending and closed chapters)
+and editor, and verify saved values by reopening the editor. Unrelated editor
+settings are preserved. Removal requires a leaf chapter, an explicitly empty
+administrator list, and an explicitly empty member search. No dependencies are
+removed automatically. Deletion is verified against the admin tree, not the
+public map. CE enforces its own deletion constraints as well.
+
+Saves and deletions are submitted **once**, with automatic redirects disabled;
+CE's destructive deletion GET is never passed through authentication retries.
+On an uncertain outcome, inspect Organization Data before retrying, especially
+`add`. A verification mismatch reports the internal ID and does not attempt a
+repair. The public inventory cache is invalidated before a write attempt under
+the same lock used by refreshes, so a concurrent refresh cannot publish stale data
+after the write.
+
+No email-suppression guarantee is made: no chapter-record notification was found
+in the inspected CE settings, but this command does not control server-side email
+or downstream ChapterX/Azure processing.
+
+Live validation on October 2, 2026 used only temporary Pending chapters. It covered
+creation, partial updates, renaming, address/coordinate changes, clearing optional
+text, and removal. Both test chapters were deleted. Detailed before/after captures
+of all 161 pre-existing chapters (editor fields, administrator lists, and fee-form
+controls), plus the organization tree, matched exactly after excluding capture
+timestamps and transport state. The private audit is retained locally under
+`~/.local/state/club/audits/chapter-management-20261002/`; it is not committed.
+
 ## CE task pool and request limits
 
 `--maxrequests` is a positive integer; delay and jitter are finite, nonnegative

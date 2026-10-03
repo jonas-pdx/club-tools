@@ -4,6 +4,7 @@ import sys
 import requests
 
 from .chapters import Chapters, ChapterError
+from .chapter_manager import ChapterManager, FIELDS as CHAPTER_FIELDS
 from .events import EventDetails, EventDetailsError, DEFAULT_MAX_AGE, validate_max_age
 
 from .config import load_options
@@ -46,10 +47,22 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("login", parents=[shared], help="Create session token via ClubExpress login", description="Always authenticate and replace the saved session token, even in authmode fail.")
     commands.add_parser("check", parents=[shared], help="Validate session token", description="Validate the saved session; authenticate once if necessary unless authmode is fail.")
-    chapter = commands.add_parser("chapter", parents=[shared], help="Read the public chapter directory")
+    chapter = commands.add_parser("chapter", parents=[shared], help="List, add, update, and remove chapters")
     chapter_actions = chapter.add_subparsers(dest="chapter_command", required=True)
     chapter_ls = chapter_actions.add_parser("ls", parents=[shared], help="List all public chapters with cached details")
     chapter_ls.add_argument("--max-age", "--max-age-secs", dest="max_age_secs", type=cache_age, default=DEFAULT_MAX_AGE, help="Cache age in seconds; default 86400; 0 refreshes; none accepts any age")
+    for action in ['add', 'update']:
+        creating = action == 'add'
+        edit = chapter_actions.add_parser(action, parents=[shared], argument_default=argparse.SUPPRESS,
+                                          help='Create a pending chapter' if creating else 'Update specified chapter details')
+        if creating:
+            edit.add_argument('--parent', required=True, help='Parent state group: internal CE ID or full name')
+        else:
+            edit.add_argument('chapter_id', help='Immutable internal CE chapter ID')
+        for name in CHAPTER_FIELDS:
+            edit.add_argument('--'+name.replace('_', '-'), required=creating and name == 'name')
+    remove = chapter_actions.add_parser('rm', parents=[shared], help='Delete an empty chapter by internal CE ID')
+    remove.add_argument('chapter_id')
     event = commands.add_parser("event", parents=[shared], help="List, create, update, remove, and read events")
     actions = event.add_subparsers(dest="event_command", required=True)
     listing = actions.add_parser("ls", parents=[shared], help="All statuses and chapters, from today onward")
@@ -99,7 +112,18 @@ def main(argv=None):
             client.login()
             render({"message": "Session token created"}, options.output)
         elif args.command == "chapter":
-            render(Chapters(client).list(max_age_secs=args.max_age_secs), options.output)
+            if args.chapter_command == 'ls':
+                record = Chapters(client).list(max_age_secs=args.max_age_secs)
+            else:
+                manager = ChapterManager(client)
+                changes = {k: v for k, v in vars(args).items() if k in CHAPTER_FIELDS}
+                if args.chapter_command == 'add':
+                    record = manager.add(parent=args.parent, **changes)
+                elif args.chapter_command == 'update':
+                    record = manager.update(args.chapter_id, **changes)
+                else:
+                    record = manager.delete(args.chapter_id)
+            render(record, options.output)
         elif args.command == "event":
             if args.event_command == "ls":
                 record = EventManager(client).list(after=args.after, before=args.before)
