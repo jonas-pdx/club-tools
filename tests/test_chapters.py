@@ -4,6 +4,9 @@ import io
 import json
 import tempfile
 import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 import unittest
 from unittest.mock import patch
 
@@ -44,20 +47,97 @@ class ChapterTests(unittest.TestCase):
             client = ClubClient(Options(authmode='fail'))
             self.addCleanup(client.close)
             chapters = Chapters(client, cache=ChapterCache(directory=directory))
-            pages = [MAP, TREE, detail(), detail('43', 'Unmapped Club'), MAP, TREE]
-            with patch.object(chapters, '_get', side_effect=pages) as get, patch.object(client, 'authenticated', side_effect=AssertionError):
+            pages = [MAP, TREE, MAP, TREE]
+            def details(client, ident, on_ce):
+                return parse_details(detail(ident, "Dragon's Go" if ident == '42' else 'Unmapped Club'), ident, client.options.host)
+            with patch.object(chapters, '_get', side_effect=pages) as get, patch.object(chapters, '_detail', side_effect=details), patch.object(ClubClient, 'authenticated', side_effect=AssertionError):
                 result = chapters.list()
-                self.assertEqual(get.call_count, 6)
+                self.assertEqual(get.call_count, 4)
                 self.assertEqual(result['total'], 2)
                 self.assertIsNone(result['chapters'][1]['latitude'])
                 self.assertEqual(chapters.list(), result)
             old = chapters.cache.path.read_bytes()
-            with patch.object(chapters, '_get', side_effect=[MAP, TREE, detail(), requests.Timeout()]):
+            with patch.object(chapters, '_get', side_effect=[MAP, TREE]), patch.object(chapters, '_detail', side_effect=requests.Timeout()):
                 with self.assertRaises(requests.Timeout): chapters.list(0)
             self.assertEqual(chapters.cache.path.read_bytes(), old)
-            with patch.object(chapters, '_get', side_effect=pages[:-1] + [TREE.replace('Unmapped Club', 'Renamed')]):
+            with patch.object(chapters, '_get', side_effect=pages[:-1] + [TREE.replace('Unmapped Club', 'Renamed')]), patch.object(chapters, '_detail', side_effect=details):
                 with self.assertRaises(ChapterError): chapters.list(0)
             self.assertEqual(chapters.cache.path.read_bytes(), old)
+
+    def test_get_retries_transport_failure_once(self):
+        client = ClubClient(Options())
+        self.addCleanup(client.close)
+        response = requests.Response()
+        response.status_code = 200
+        response._content = detail().encode()
+        with patch.object(client.session, 'get', side_effect=[requests.ConnectionError(), response]) as get:
+            self.assertEqual(Chapters._get(client, '/popup'), detail())
+            self.assertEqual(get.call_count, 2)
+        with patch.object(client.session, 'get', side_effect=requests.Timeout()) as get:
+            with self.assertRaises(requests.Timeout): Chapters._get(client, '/popup')
+            self.assertEqual(get.call_count, 2)
+
+    def test_parallel_http_details_share_rate_limit(self):
+        active = 0
+        peak = 0
+        starts = []
+        gate = threading.Lock()
+        overlap = threading.Event()
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+            def do_GET(self):
+                nonlocal active, peak
+                query = parse_qs(urlsplit(self.path).query)
+                is_detail = 'c' in query
+                with gate:
+                    starts.append(time.monotonic())
+                    if is_detail:
+                        active += 1
+                        peak = max(peak, active)
+                        if active == 2:
+                            overlap.set()
+                if is_detail and self.headers.get('Cookie') != 'chapter_ready=1':
+                    body = 'Your session has expired'
+                elif is_detail:
+                    overlap.wait(3)
+                    ident = query['c'][0]
+                    body = detail(ident, 'Club ' + ident)
+                else:
+                    body = TREE if 'mt' in query else MAP
+                payload = body.encode()
+                self.send_response(200)
+                if not is_detail:
+                    self.send_header('Set-Cookie', 'chapter_ready=1; Path=/')
+                self.send_header('Content-Length', str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                if is_detail:
+                    with gate:
+                        active -= 1
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                host = 'http://127.0.0.1:' + str(server.server_port)
+                client = ClubClient(Options(host=host, maxrequests=2, delay=.04, jitter=0))
+                try:
+                    chapters = Chapters(client, cache=ChapterCache(host, directory))
+                    with patch.object(client.session, 'get', side_effect=AssertionError('Caller session shared')):
+                        result = chapters.list()
+                        self.assertEqual(chapters.list(), result)
+                    self.assertEqual(result['total'], 2)
+                    self.assertEqual(peak, 2)
+                    self.assertIn(len(starts), [7, 8])
+                    self.assertTrue(all(b - a >= .03 for a, b in zip(starts, starts[1:])))
+                    self.assertEqual([c['id'] for c in result['chapters']], ['42', '43'])
+                finally:
+                    client.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
 
     def test_cache_expiry_corruption_hosts_and_failed_refresh(self):
         with tempfile.TemporaryDirectory() as directory:

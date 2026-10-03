@@ -1,4 +1,5 @@
 """Public CE chapter inventory; complete snapshots with event-style expiry."""
+from concurrent.futures import as_completed
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -8,7 +9,9 @@ import uuid
 
 from bs4 import BeautifulSoup
 import yaml
+import requests
 
+from .tasks import CETaskPool
 from .coordination import atomic_write, file_lock
 from .events import DEFAULT_MAX_AGE, TIMESTAMP_FORMAT, validate_max_age
 
@@ -163,29 +166,58 @@ class Chapters:
     def list(self, max_age_secs=DEFAULT_MAX_AGE):
         return self.cache.read(self._fetch, max_age_secs)
 
-    def _get(self, path):
-        response = self.client.session.get(self.client.options.host + path, timeout=30)
+    @staticmethod
+    def _get(client, path):
+        # CE can close an idle worker connection. Retry this read-only GET once;
+        # the adapter still applies the shared limit to the retry.
+        try:
+            response = client.session.get(client.options.host + path, timeout=30)
+        except (requests.ConnectionError, requests.Timeout):
+            response = client.session.get(client.options.host + path, timeout=30)
         response.raise_for_status()
+        if path == '/content.aspx?page_id=225&club_id=454497':
+            parse_points(response.text)
+            client._chapter_finder_ready = True
         return response.text
 
+    @classmethod
+    def _detail(cls, client, ident, on_ce):
+        if not getattr(client, '_chapter_finder_ready', False):
+            cls._get(client, '/content.aspx?page_id=225&club_id=454497')
+        path = f'/basic_modules/organization/cs.aspx?c={ident}' + ('' if on_ce else '&notOnCE=true')
+        return parse_details(cls._get(client, path), ident, client.options.host)
+
     def _fetch(self):
+        # Discovery, details, and verification share one request budget. Workers
+        # own their sessions; never send the caller's session across threads.
+        with CETaskPool(self.client.options) as pool:
+            return self._fetch_inventory(pool)
+
+    def _fetch_inventory(self, pool):
         path = '/content.aspx?page_id=225&club_id=454497'
-        points = parse_points(self._get(path))
-        tree = parse_tree(self._get(path + '&mt=None'))
+        def get(path):
+            return pool.submit(self._get, path).result()
+        points = parse_points(get(path))
+        tree = parse_tree(get(path + '&mt=None'))
         # The org chart includes chapters without a map coordinate.
         keys = tree.keys() | points.keys()
         if not keys:
             raise ChapterError('No chapters found; refusing to cache an unverified empty directory')
         chapters = []
-        for ident, on_ce in sorted(keys):
-            key = (ident, on_ce)
-            detail_path = f'/basic_modules/organization/cs.aspx?c={ident}' + ('' if on_ce else '&notOnCE=true')
-            details = parse_details(self._get(detail_path), ident, self.client.options.host)
-            chapters.append(dict(id=ident, on_clubexpress=on_ce,
-                                 organization_path=tree.get(key, {}).get('organization_path'),
-                                 **({'latitude': None, 'longitude': None, 'marker_name': None, 'map_icon': None} | points.get(key, {})),
-                                 **details))
-        if points != parse_points(self._get(path)) or tree != parse_tree(self._get(path + '&mt=None')):
+        jobs = {pool.submit(self._detail, ident, on_ce): (ident, on_ce) for ident, on_ce in sorted(keys)}
+        try:
+            for job in as_completed(jobs):
+                ident, on_ce = key = jobs[job]
+                details = job.result()
+                chapters.append(dict(id=ident, on_clubexpress=on_ce,
+                                     organization_path=tree.get(key, {}).get('organization_path'),
+                                     **({'latitude': None, 'longitude': None, 'marker_name': None, 'map_icon': None} | points.get(key, {})),
+                                     **details))
+        except Exception:
+            for job in jobs:
+                job.cancel()
+            raise
+        if points != parse_points(get(path)) or tree != parse_tree(get(path + '&mt=None')):
             raise ChapterError('Chapter directory changed during refresh; retry the listing')
         chapters.sort(key=lambda c: (c['name'].casefold(), c['id']))
         return {'club_id': '454497', 'total': len(chapters), 'chapters': chapters,

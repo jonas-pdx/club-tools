@@ -234,7 +234,12 @@ Malformed caches refresh automatically. Concurrent refreshes share a lock;
 waiting forced refreshes reuse the completed result. Cache files are private
 (`0600`) and timestamps use the same UTC format as event details.
 
-A refresh uses sequential, rate-limited GETs through `ClubClient`. It checks the
+A refresh fetches chapter details concurrently through `CETaskPool`, with one
+session per worker, initialized by visiting Chapter Finder before fetching popups.
+`--maxrequests` caps concurrency (default 8); `--delay` and
+`--jitter` space request starts globally across discovery, details, and verification.
+A connection failure or timeout retries the read-only GET once through the same
+limiter. Discovery and final verification remain sequential. It checks the
 map and tree again after collecting details and fails if directory membership or
 map metadata changed. Failed or incomplete refreshes leave the previous cache
 intact and return an error, without emitting partial results or silently serving
