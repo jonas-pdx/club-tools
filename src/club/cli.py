@@ -39,7 +39,7 @@ def parser():
     event = commands.add_parser("event", parents=[shared], help="Read cached event details, refreshing when needed")
     event.add_argument("event_id", help="ClubExpress numeric event ID")
     event.add_argument("--name", required=True, help="Event title for the human-readable cache filename")
-    event.add_argument("--max-age", "--max-age-secs", dest="max_age_secs", type=cache_age, default=DEFAULT_MAX_AGE, help="Maximum cache age in seconds (default: 86400); 0 refreshes, null accepts any age")
+    event.add_argument("--max-age", "--max-age-secs", dest="max_age_secs", type=cache_age, default=DEFAULT_MAX_AGE, help="Maximum cache age in seconds (default: 86400); 0 refreshes, none accepts any age")
     return root
 
 

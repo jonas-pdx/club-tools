@@ -13,7 +13,7 @@ club event 3083592 --name "Syracuse Fall Self-Pair Tournament" --max-age 3600
 
 From this repository, use `.venv/bin/club` if the virtualenv is not activated.
 `--config PATH` selects nondefault configuration. `--max-age` defaults to 86400
-seconds; use `null` to accept any valid cached age or `0` to force refresh.
+seconds; use `none` to accept any valid cached age or `0` to force refresh.
 `--max-age-secs` remains an alias. Missing/corrupt caches are fetched.
 A valid cache hit needs no network or credentials. Refreshes obey authmode; do not
 bypass `fail` when authentication is disallowed.

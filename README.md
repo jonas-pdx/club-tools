@@ -88,7 +88,7 @@ club event 3083592 --name "Syracuse Fall Self-Pair Tournament" --max-age 0
 ```
 
 The command emits YAML. `--max-age` defaults to `86400` seconds (24 hours);
-use `0` to force a refresh or `null` to accept any valid cached age.
+use `0` to force a refresh or `none` to accept any valid cached age.
 `--max-age-secs` remains an alias. The Python API also defaults to 86400 seconds
 and accepts explicit `None` for any age. Positive values accept a record while its age is at
 most that many seconds. A missing or malformed cache is refreshed in every mode.
