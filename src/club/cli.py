@@ -3,6 +3,7 @@ import sys
 
 import requests
 
+from .chapters import Chapters, ChapterError
 from .events import EventDetails, EventDetailsError, DEFAULT_MAX_AGE, validate_max_age
 
 from .config import load_options
@@ -45,6 +46,10 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("login", parents=[shared], help="Create session token via ClubExpress login", description="Always authenticate and replace the saved session token, even in authmode fail.")
     commands.add_parser("check", parents=[shared], help="Validate session token", description="Validate the saved session; authenticate once if necessary unless authmode is fail.")
+    chapter = commands.add_parser("chapter", parents=[shared], help="Read the public chapter directory")
+    chapter_actions = chapter.add_subparsers(dest="chapter_command", required=True)
+    chapter_ls = chapter_actions.add_parser("ls", parents=[shared], help="List all public chapters with cached details")
+    chapter_ls.add_argument("--max-age", "--max-age-secs", dest="max_age_secs", type=cache_age, default=DEFAULT_MAX_AGE, help="Cache age in seconds; default 86400; 0 refreshes; none accepts any age")
     event = commands.add_parser("event", parents=[shared], help="List, create, and read events")
     actions = event.add_subparsers(dest="event_command", required=True)
     listing = actions.add_parser("ls", parents=[shared], help="All statuses and chapters, from today onward")
@@ -86,6 +91,8 @@ def main(argv=None):
         if args.command == "login":
             client.login()
             render({"message": "Session token created"}, options.output)
+        elif args.command == "chapter":
+            render(Chapters(client).list(max_age_secs=args.max_age_secs), options.output)
         elif args.command == "event":
             if args.event_command == "ls":
                 record = EventManager(client).list(after=args.after, before=args.before)
@@ -99,7 +106,7 @@ def main(argv=None):
             client.check()
             render({"message": "Session token valid"}, options.output)
         return 0
-    except (AuthError, EventManagementError) as exc:
+    except (AuthError, EventManagementError, ChapterError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     except (EventDetailsError, requests.RequestException):

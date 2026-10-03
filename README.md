@@ -204,6 +204,47 @@ record = EventDetails(client).read(
 )
 ```
 
+## Chapter directory
+
+```sh
+club chapter ls
+club chapter ls --output json
+club chapter ls --max-age 0 --output yaml
+club chapter ls --max-age none
+```
+
+Lists all chapters exposed by CE's **public Chapter Finder**, combining the map
+and organization tree so chapters without map coordinates are included. It reads
+each chapter's public popup for name, address/postal text, contact name, phone,
+email, website, description, and organization parent. Records also contain the
+CE map ID, marker name, coordinates, organization path, and org-chart URL.
+The CE map ID is distinct from the chapter number sometimes included in the marker
+name. Missing fields remain null; address and meeting descriptions retain CE's
+unstructured text. Hidden/admin-only chapters and private administrators are not
+part of this public directory. No login is required, including in `authmode: fail`.
+
+`--output text|color|yaml|json` uses the shared renderer and configuration defaults.
+The inventory includes `total`, `chapters`, source scope, and `last_refreshed`.
+
+The complete inventory is cached atomically at
+`~/.local/state/club/chapters/inventory.yaml` (host-specific filename for other
+origins). `--max-age` / `--max-age-secs` defaults to 86400 seconds; `0` forces a
+refresh and `none` accepts any valid cached age. Cache hits make no requests.
+Malformed caches refresh automatically. Concurrent refreshes share a lock;
+waiting forced refreshes reuse the completed result. Cache files are private
+(`0600`) and timestamps use the same UTC format as event details.
+
+A refresh uses sequential, rate-limited GETs through `ClubClient`. It checks the
+map and tree again after collecting details and fails if directory membership or
+map metadata changed. Failed or incomplete refreshes leave the previous cache
+intact and return an error, without emitting partial results or silently serving
+stale data. CE offers no transactional snapshot, so changes to individual popup
+fields during collection cannot be ruled out. A full refresh currently takes
+roughly a minute with the default request spacing.
+
+Python callers can use `Chapters(client).list(max_age_secs=86400)` and inject a
+`ChapterCache(host, directory=...)` for an isolated cache.
+
 ## CE task pool and request limits
 
 `--maxrequests` is a positive integer; delay and jitter are finite, nonnegative
