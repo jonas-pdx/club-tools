@@ -228,6 +228,58 @@ record = EventDetails(client).read(
 )
 ```
 
+## Blogs (read-only)
+
+```sh
+club blog ls                              # All posts from all blogs
+club blog ls 4964                         # Posts from one blog
+club blog get 32796                       # Content and metadata by post ID
+club blog ls --max-age 0 --output json     # Force a complete refresh
+club blog get 32796 --max-age none --output yaml
+```
+
+`ls` reads the authenticated Blogs Manager, including **closed blogs, drafts,
+and offline posts**. It returns a `blogs` inventory (including empty blogs) and
+flat `posts` rows with post/blog IDs, blog title/visibility, post title, status,
+published date, visible flag, view count, and view URL. Total counts include
+unpublished records. All pages are collected, IDs and counts are checked, and
+blog counts are checked again before caching. A partial or inconsistent fetch
+fails without replacing the previous cache. Unknown blog IDs are errors.
+
+`get` resolves a post ID through the all-blog inventory and reads its editor
+using GET only, including for drafts and offline posts. It returns inventory
+metadata plus the selected author, summary, tags, content HTML and plain text,
+and the publication time as a local wall clock; timezone remains unknown.
+Images, links, and embedded videos remain in HTML; media files are not downloaded.
+The editor's available tag list is not confused with tags assigned to the post.
+Unavailable tag metadata is null. No save, publish, subscribe, delete, or comment
+controls are submitted. Reading the editor avoids incrementing public view counts.
+
+All three commands support `--output text|color|yaml|json` and `--max-age`
+(alias `--max-age-secs`): **86400 seconds** by default, **0** to force refresh,
+and **none** to accept any valid cached age. Valid cache hits need no login or
+network requests. Expired, missing, or malformed caches refresh under the normal
+authentication policy. A refresh failure raises an error, retaining the old file
+without serving it as fresh data.
+
+Caches live under `~/.local/state/club/blogs/`: `inventory.yaml`,
+`inventory-{blog_id}.yaml`, and `post-{post_id}.yaml`, with host-specific suffixes
+for other origins. All-blog and single-blog snapshots expire independently.
+Files are atomic and private (0600), include `last_refreshed` in UTC, and use
+thread/process locks and refresh revisions to share concurrent forced refreshes.
+Manager pagination is serialized and respects the configured request limiter.
+
+An uncached `get` may first need a complete inventory. Its inventory lookup obeys
+the same expiration; if the post is missing from a cached inventory, that inventory
+is refreshed once before reporting not found. `get --max-age 0` refreshes both the
+inventory and content. `inventory_last_refreshed` identifies the snapshot supplying
+view counts, visibility, and blog metadata; these are not an atomic snapshot with
+the editor content. CE provides no transactional read across all pages.
+
+Python: `Blogs(client).list(blog_id=None, max_age_secs=86400)` and
+`Blogs(client).get(post_id, max_age_secs=86400)`. Both accept an injected
+`BlogCache(host, directory=...)` via the `Blogs` constructor.
+
 ## Chapter directory
 
 ```sh
@@ -391,6 +443,29 @@ batch. Server-side search state can still be shared through session cookies, so
 keep manager search/pagination sequences serial; independent event-detail GETs
 can run concurrently.
 
+## Ad hoc reports
+
+```sh
+club report ls
+club report show 'Membership Updates Since Date'
+club report run MemChapX --out members.csv
+club report run ChapterX --out chapters.csv
+club report run 'Membership Updates Since Date' SinceDate=2026-10-01 --out updates.csv
+```
+
+Reports are discovered from ClubExpress, so new compatible reports require no
+CLI registration. Use a unique name, full folder path, or report ID. `show`
+describes the parameters; supply each prompt explicitly as `NAME=VALUE`.
+`SinceDate` is inclusive and uses `YYYY-MM-DD`.
+
+Without `--out`, `run` writes only CSV to stdout, suitable for piping or
+redirection. With `--out FILE`, it saves the CSV atomically and prints a summary
+including row count and elapsed seconds. `--output json` selects JSON for
+listings, report descriptions, and file summaries; it does not change CSV data.
+
+See [the report interface](docs/reports.md) for parameter types, empty results,
+timeouts, and extension points.
+
 ## Task guides
 
 - [Create session token via ClubExpress login](skills/create-session-token.md)
@@ -414,3 +489,62 @@ The tests use a local HTTP server and require no real credentials. The shared
 single-retry policy for future commands. Request callbacks must recognize auth
 rejection; retry only operations safe to repeat after rejection. Use the shared
 option parser and config loader for additional subcommands.
+
+## Documents (read-only)
+
+```sh
+club doc ls --output json
+club doc get 1093225
+club doc get 1093225 --out ./ratingquestions.pdf
+club doc get 1093225 --metadata-only --output yaml
+club doc ls --max-age 0
+```
+
+`ls` traverses the administrative folder tree, including hidden folders and
+restricted documents, and checks each folder's direct document count. Results
+include a folder inventory with hierarchy, access settings and website visibility,
+and document rows with ID, title, folder path, creation date, visibility, rating,
+download count/count-since date, format and download URL. Missing dates and ratings
+are null. Folder restrictions and document visibility are separate; a Public
+record does not by itself establish anonymous access.
+
+The approvals queue is checked and pending records are included by ID, resolving
+missing folder membership through the editor. The tree and queue are checked again
+after collection. Unknown layouts, duplicate IDs, count changes, and unexpected
+pagination fail rather than return a partial successful listing. The current live
+library has 248 documents in 13 folders, including 11 documents in hidden folders;
+its approval queue is empty. Pending-row handling has offline coverage but has not
+been validated with a live pending record. CE does not provide an atomic snapshot.
+
+`get` resolves a numeric document ID through the inventory and reads its editor
+using GET only. It adds description, authors, revision date, assigned tags,
+filename, folder metadata and the inventory refresh timestamp. By default it also
+downloads the file into a private cache and returns `local_path`, `size_bytes`,
+`content_type` and `sha256`. `--out FILE` atomically copies it to the requested path,
+replacing an existing file. `--metadata-only` skips the file download; it cannot be
+combined with `--out`. Binary stdout (`--out -`) is not supported.
+
+Downloads start at the authenticated CE document handler and follow validated
+storage redirects. Login/error HTML is rejected. Files are buffered in memory by
+the existing request limiter; this implementation is intended for ordinary document
+sizes, not large video archives. HTML documents are currently rejected as well.
+No save, approve, delete, reset-count, upload, or notification actions are submitted.
+Downloading may affect CE download counters, depending on server behavior.
+
+Both commands support the shared text/color/yaml/json formats and `--max-age`
+(alias `--max-age-secs`): 86400 seconds by default, 0 to refresh, and none to accept
+any valid cached age. Inventory, metadata-only and downloaded records expire
+independently. A forced `get` refreshes the inventory and document. Valid cache hits
+require no login or requests; downloaded cache hits verify the file's SHA-256.
+Missing IDs trigger one inventory refresh before reporting not found.
+
+Caches live under `~/.local/state/club/documents/` with host-specific filenames,
+private atomic writes, and process/thread locks. Failed refreshes preserve old
+records without serving them as fresh. Content-addressed file versions are retained
+so replacing a download cannot invalidate an older record; old versions are not
+automatically pruned.
+
+Python: `Documents(client).list(max_age_secs=86400)` and
+`Documents(client).get(document_id, max_age_secs=86400, metadata_only=False, out=None)`.
+Tests can inject `DocumentCache(host, directory=...)`. See the
+[endpoint investigation](docs/documents-interface.md) for source details.

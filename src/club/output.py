@@ -25,6 +25,25 @@ def render(data, mode='text', *, stream=None):
         return f'\033[{code}m{text}\033[0m' if color else text
     if 'message' in data:
         print(highlight(data['message'], '32'), file=stream)
+    elif 'documents' in data:
+        print(highlight(f"{data['total']} documents in {len(data['folders'])} folders", '1'), file=stream)
+        for doc in data['documents']:
+            print(highlight(doc['id']) + '  ' + highlight(doc['title'], '1'), file=stream)
+            print('  ' + clean(' / '.join(doc['folder_path'])) + '  ' + clean(doc['visibility']) +
+                  '  ' + clean(doc['format']) + '  Downloads: ' + clean(doc['downloads']), file=stream)
+    elif 'posts' in data:
+        print(highlight(f"{data['total']} posts in {len(data['blogs'])} blogs", '1'), file=stream)
+        for post in data['posts']:
+            print(f"{highlight(post['published_date'] or post['status'])}  {highlight(post['title'], '1')}", file=stream)
+            print('  ' + clean(post['blog_title']) + '  Blog: ' + clean(post['blog_id']) +
+                  '  Post: ' + clean(post['id']) + '  ' + clean(post['status']) +
+                  '  ' + clean(post['blog_visibility']), file=stream)
+            print('  ' + clean(post['url']), file=stream)
+    elif 'reports' in data:
+        print(highlight(f"{data['total']} reports", '1'), file=stream)
+        for report in data['reports']:
+            print(f"{highlight(report['path'], '1')}  [{clean(report['type'])}]", file=stream)
+            print('  ID: ' + clean(report['id']), file=stream)
     elif 'events' in data:
         print(highlight(f"{data['total']} events", '1'), file=stream)
         for event in data['events']:

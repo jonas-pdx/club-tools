@@ -3,6 +3,8 @@ import sys
 
 import requests
 
+from .documents import Documents, DocumentError
+from .blogs import Blogs, BlogError
 from .chapters import Chapters, ChapterError
 from .chapter_manager import ChapterManager, FIELDS as CHAPTER_FIELDS
 from .events import EventDetails, EventDetailsError, DEFAULT_MAX_AGE, validate_max_age
@@ -12,6 +14,7 @@ from .event_manager import EventManager, EventManagementError, iso_date
 from .quick_events import QuickEvents, CATEGORIES, REGISTRATION, AUDIENCE
 from .output import render
 from .session import AuthError, ClubClient
+from .reports import Reports, ReportError, assignments, positive_timeout
 
 
 def cache_age(value):
@@ -47,6 +50,39 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("login", parents=[shared], help="Create session token via ClubExpress login", description="Always authenticate and replace the saved session token, even in authmode fail.")
     commands.add_parser("check", parents=[shared], help="Validate session token", description="Validate the saved session; authenticate once if necessary unless authmode is fail.")
+    report = commands.add_parser('report', parents=[shared], help='Discover and run ad hoc reports')
+    report_actions = report.add_subparsers(dest='report_command', required=True)
+    report_actions.add_parser('ls', parents=[shared], help='List available report names, paths, types, and IDs')
+    report_show = report_actions.add_parser('show', parents=[shared], help='Inspect a report and its required parameters')
+    report_show.add_argument('name', help='Unique report name, full folder path, or report ID')
+    report_run = report_actions.add_parser('run', parents=[shared],
+        help='Run a report and download CSV',
+        description='Run once and download CSV. Supply prompted parameters explicitly as NAME=VALUE. '
+                    'Example: club report run "Membership Updates Since Date" SinceDate=2026-10-01 --out updates.csv')
+    report_run.add_argument('name', help='Unique report name, full folder path, or report ID')
+    report_run.add_argument('parameters', nargs='*', metavar='NAME=VALUE', help='Parameter assignments; see report show NAME')
+    report_run.add_argument('--out', metavar='FILE', default='-', help='CSV destination; default - writes raw CSV to stdout. Named files are replaced atomically.')
+    report_run.add_argument('--timeout', type=positive_timeout, default=120, metavar='SECONDS', help='Execution/download timeout after setup (default: 120)')
+    doc = commands.add_parser('doc', parents=[shared], help='List and retrieve documents, including hidden folders')
+    doc_actions = doc.add_subparsers(dest='doc_command', required=True)
+    doc_ls = doc_actions.add_parser('ls', parents=[shared], help='List complete administrative document inventory')
+    doc_get = doc_actions.add_parser('get', parents=[shared], help='Retrieve document metadata and cache its file')
+    doc_get.add_argument('document_id')
+    destination = doc_get.add_mutually_exclusive_group()
+    destination.add_argument('--out', metavar='FILE', help='Copy downloaded document to FILE (replaces existing file)')
+    destination.add_argument('--metadata-only', action='store_true', help='Retrieve metadata without downloading the file')
+    for command in (doc_ls, doc_get):
+        command.add_argument('--max-age', '--max-age-secs', dest='max_age_secs', type=cache_age,
+                             default=DEFAULT_MAX_AGE, help='Cache age in seconds; default 86400; 0 refreshes; none accepts any age')
+    blog = commands.add_parser('blog' , parents=[shared], help='Read cached blog posts and metadata')
+    blog_actions = blog.add_subparsers(dest='blog_command', required=True)
+    blog_ls = blog_actions.add_parser('ls', parents=[shared], help='List all posts, including drafts and closed blogs')
+    blog_ls.add_argument('blog_id', nargs='?', help='Limit to one internal CE blog ID')
+    blog_get = blog_actions.add_parser('get', parents=[shared], help='Read post content and metadata by post ID')
+    blog_get.add_argument('post_id')
+    for command in (blog_ls, blog_get):
+        command.add_argument('--max-age', '--max-age-secs', dest='max_age_secs', type=cache_age,
+                             default=DEFAULT_MAX_AGE, help='Cache age in seconds; default 86400; 0 refreshes; none accepts any age')
     chapter = commands.add_parser("chapter", parents=[shared], help="List, add, update, and remove chapters")
     chapter_actions = chapter.add_subparsers(dest="chapter_command", required=True)
     chapter_ls = chapter_actions.add_parser("ls", parents=[shared], help="List all public chapters with cached details")
@@ -111,6 +147,30 @@ def main(argv=None):
         if args.command == "login":
             client.login()
             render({"message": "Session token created"}, options.output)
+        elif args.command == 'report':
+            reports = Reports(client)
+            if args.report_command == 'ls':
+                render(reports.list(), options.output)
+            elif args.report_command == 'show':
+                render(reports.show(args.name), options.output)
+            else:
+                result = reports.run(args.name, assignments(args.parameters), timeout=args.timeout)
+                if args.out == '-':
+                    sys.stdout.buffer.write(result.content)
+                    sys.stdout.buffer.flush()
+                else:
+                    render(result.write(args.out), options.output)
+        elif args.command == 'doc':
+            documents = Documents(client)
+            record = (documents.list(max_age_secs=args.max_age_secs) if args.doc_command == 'ls'
+                      else documents.get(args.document_id, max_age_secs=args.max_age_secs,
+                                         metadata_only=args.metadata_only, out=args.out))
+            render(record, options.output)
+        elif args.command == 'blog':
+            blogs = Blogs(client)
+            record = (blogs.list(args.blog_id, max_age_secs=args.max_age_secs) if args.blog_command == 'ls'
+                      else blogs.get(args.post_id, max_age_secs=args.max_age_secs))
+            render(record, options.output)
         elif args.command == "chapter":
             if args.chapter_command == 'ls':
                 record = Chapters(client).list(max_age_secs=args.max_age_secs)
@@ -148,7 +208,10 @@ def main(argv=None):
             client.check()
             render({"message": "Session token valid"}, options.output)
         return 0
-    except (AuthError, EventManagementError, ChapterError) as exc:
+    except KeyboardInterrupt:
+        print('Interrupted', file=sys.stderr)
+        return 130
+    except (AuthError, EventManagementError, ChapterError, ReportError, BlogError, DocumentError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     except (EventDetailsError, requests.RequestException):
@@ -158,7 +221,7 @@ def main(argv=None):
         print(str(exc), file=sys.stderr)
         return 2
     except OSError:
-        print("Cannot read or write club state files", file=sys.stderr)
+        print("Cannot read or write club report files" if args.command == 'report' else "Cannot read or write club state files", file=sys.stderr)
         return 2
     finally:
         if client is not None:
