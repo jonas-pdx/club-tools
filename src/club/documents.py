@@ -192,7 +192,7 @@ class DocumentCache:
     def __init__(self, host, directory=None):
         self.host = host.rstrip('/')
         self.directory = Path(directory or '~/.local/state/club/documents').expanduser()
-        self.suffix = '' if self.host == 'https://www.usgo.org' else '--'+hashlib.sha256(self.host.encode()).hexdigest()[:12]
+        self.suffix = '' if self.host == 'https://www.example.org' else '--'+hashlib.sha256(self.host.encode()).hexdigest()[:12]
 
     def path_for(self, kind, ident=None):
         return self.directory / (kind + ('-'+identifier(ident) if ident else '') + self.suffix + '.yaml')

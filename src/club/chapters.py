@@ -102,10 +102,10 @@ def parse_details(html, ident, host):
 
 
 class ChapterCache:
-    def __init__(self, host='https://www.usgo.org', directory=None, *, now=None):
+    def __init__(self, host='https://www.example.org', directory=None, *, now=None):
         self.host = host.rstrip('/')
         self.directory = Path(directory or '~/.local/state/club/chapters').expanduser()
-        suffix = '' if self.host == 'https://www.usgo.org' else '--' + hashlib.sha256(self.host.encode()).hexdigest()[:12]
+        suffix = '' if self.host == 'https://www.example.org' else '--' + hashlib.sha256(self.host.encode()).hexdigest()[:12]
         self.path = self.directory / ('inventory' + suffix + '.yaml')
         self.now = now or (lambda: datetime.now(timezone.utc))
 

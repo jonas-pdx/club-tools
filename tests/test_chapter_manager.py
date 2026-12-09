@@ -29,7 +29,7 @@ def editor(name='Example', *, new=False):
 
 
 def response(html, page='382', ident='42'):
-    r=requests.Response();r.status_code=200;r._content=html.encode();r.url=f'https://www.usgo.org/popup.aspx?page_id={page}&club_id=454497&item_id={ident}&action=edit';return r
+    r=requests.Response();r.status_code=200;r._content=html.encode();r.url=f'https://www.example.org/popup.aspx?page_id={page}&club_id=454497&item_id={ident}&action=edit';return r
 
 
 def node(ident, level, parent=None, name='Example'):

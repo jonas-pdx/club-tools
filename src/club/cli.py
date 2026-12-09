@@ -37,7 +37,7 @@ def boolean(value):
 def parser():
     shared = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
     shared.add_argument("--config", metavar="FILE", help="YAML defaults (default: ~/.config/club/club.yaml)")
-    shared.add_argument("--host", "-H", help="ClubExpress origin (default: https://www.usgo.org)")
+    shared.add_argument("--host", "-H", help="ClubExpress origin (default: https://www.example.org)")
     shared.add_argument("--username", "-u", help="ClubExpress username")
     shared.add_argument("--password", "-p", help="ClubExpress password")
     shared.add_argument("--authmode", "-a", choices=["auto", "fail"], help="Refresh rejected sessions automatically, or fail (default: auto)")

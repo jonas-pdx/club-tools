@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "club-tools"
 version = "0.1.0"
-description = "Command-line utilities for ClubExpress at usgo.org"
+description = "Command-line utilities for ClubExpress"
 requires-python = ">=3.10"
 dependencies = ["requests>=2.31,<3", "beautifulsoup4>=4.12,<5", "PyYAML>=6,<7"]
 

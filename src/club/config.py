@@ -15,7 +15,7 @@ DEFAULT_TOKENFILE = "~/.local/state/club/tokenfile"
 
 @dataclass(frozen=True)
 class Options:
-    host: str = "https://www.usgo.org"
+    host: str = "https://www.example.org"
     username: str | None = None
     password: str | None = None
     authmode: str = "auto"
@@ -46,10 +46,10 @@ def load_options(args):
     for key, value in values.items():
         if key not in {"maxrequests", "delay", "jitter"} and not isinstance(value, str):
             raise ValueError(f"Config option {key} must be a string")
-    host = values.get("host", "https://www.usgo.org").rstrip("/")
+    host = values.get("host", "https://www.example.org").rstrip("/")
     parsed = urlsplit(host)
     if parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path:
-        raise ValueError("Host must be an http(s) origin, e.g. https://www.usgo.org")
+        raise ValueError("Host must be an http(s) origin, e.g. https://www.example.org")
     if values.get("output", "text") not in {"text", "color", "yaml", "json"}:
         raise ValueError("Output must be text, color, yaml, or json")
     values["host"] = host

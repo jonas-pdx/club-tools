@@ -1,6 +1,6 @@
 # club
 
-Python utilities for ClubExpress at https://www.usgo.org.
+Python command-line utilities for ClubExpress.
 
 ## Install
 
@@ -25,7 +25,7 @@ Common options work before or after the subcommand:
 
 | Option | YAML key | Default |
 | --- | --- | --- |
-| `--host`, `-H` | `host` | `https://www.usgo.org` |
+| `--host`, `-H` | `host` | `https://www.example.org` |
 | `--username`, `-u` | `username` | none |
 | `--password`, `-p` | `password` | none |
 | `--authmode`, `-a` | `authmode` | `auto` |
@@ -37,7 +37,9 @@ Common options work before or after the subcommand:
 
 `--config` selects the YAML file and is not itself a YAML option. `~` expands to
 the current user's home. Relative paths resolve from the working directory.
-The host option changes the origin; the AGA ClubExpress club ID remains 454497.
+Set `host` to your ClubExpress origin before connecting. The default
+`https://www.example.org` is a placeholder. The club ID remains fixed at 454497;
+changing the host alone does not make this tool compatible with another club.
 
 ## Commands
 

@@ -1,4 +1,4 @@
-host: https://www.usgo.org
+host: https://www.example.org
 username: your-username
 password: "your-password"
 authmode: auto

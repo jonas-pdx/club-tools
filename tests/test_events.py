@@ -135,7 +135,7 @@ class ParserTests(unittest.TestCase):
     def response(self):
         r = requests.Response()
         r.status_code = 200
-        r.url = 'https://www.usgo.org/content.aspx?page_id=4002&club_id=454497&item_id=42'
+        r.url = 'https://www.example.org/content.aspx?page_id=4002&club_id=454497&item_id=42'
         r._content = b'''<h2>Full event title</h2>
         <div class="section date-time"><h3>Date and Time</h3><div>Saturday, November 14, 2026, 10:00 AM until 4:30 PM</div></div>
         <div class="section"><h3>Location</h3><div class="event-location-text">Library<br>5110 Jamesville Rd<br>Jamesville, NY 13078<br>USA</div></div>
@@ -146,7 +146,7 @@ class ParserTests(unittest.TestCase):
         return r
 
     def test_description_location_dates_postback(self):
-        r = parse_event(self.response(), '42', 'https://www.usgo.org')
+        r = parse_event(self.response(), '42', 'https://www.example.org')
         self.assertEqual(r['description']['text'], 'A full description.')
         self.assertIn('<b>full</b>', r['description']['html'])
         self.assertEqual(r['location']['address']['postal_code'], '13078')
@@ -159,7 +159,7 @@ class ParserTests(unittest.TestCase):
     def test_external_link_and_unavailable_event(self):
         r = self.response()
         r._content = r.content.replace(b'href="#"', b'href="https://example.com/register"')
-        self.assertEqual(parse_event(r, '42', 'https://www.usgo.org')['registration']['action']['url'], 'https://example.com/register')
-        r.url = 'https://www.usgo.org/content.aspx?page_id=4001&club_id=454497'
+        self.assertEqual(parse_event(r, '42', 'https://www.example.org')['registration']['action']['url'], 'https://example.com/register')
+        r.url = 'https://www.example.org/content.aspx?page_id=4001&club_id=454497'
         with self.assertRaises(EventDetailsError):
-            parse_event(r, '42', 'https://www.usgo.org')
+            parse_event(r, '42', 'https://www.example.org')

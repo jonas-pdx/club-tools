@@ -1,6 +1,6 @@
 ---
 name: club-create-session-token
-description: Create or forcibly refresh a saved ClubExpress session for usgo.org using club login.
+description: Create or forcibly refresh a saved ClubExpress session for example.org using club login.
 ---
 
 # Create session token via ClubExpress login

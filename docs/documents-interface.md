@@ -1,6 +1,6 @@
 # Document Library investigation
 
-Verified against usgo.org with the configured administrator session on October 2,
+Verified against example.org with the configured administrator session on October 2,
 2026. The initial investigation below led to the implemented `club doc ls` and
 `club doc get` commands; see README.md for their supported behavior and limitations.
 Sections marked Proposed retain the original design notes. No save, delete, approval, reset, upload, or configuration

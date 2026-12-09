@@ -31,8 +31,8 @@ Results: {count} post(s) found {paging}</div><table class="manager-table"><tbody
 
 
 def inventory():
-    rows, _, _ = parse_posts(page(), BLOG, 'https://www.usgo.org')
-    second, _, _ = parse_posts(page(2, '102', 'Draft', None), BLOG, 'https://www.usgo.org')
+    rows, _, _ = parse_posts(page(), BLOG, 'https://www.example.org')
+    second, _, _ = parse_posts(page(2, '102', 'Draft', None), BLOG, 'https://www.example.org')
     return {'last_refreshed': '2026-10-02 00:00_00 +0000', 'total': 2, 'blogs': [dict(BLOG)], 'posts': rows + second}
 
 

@@ -35,11 +35,11 @@ def validate_max_age(value):
 
 
 class EventCache:
-    def __init__(self, host='https://www.usgo.org', directory=None, *, now=None):
+    def __init__(self, host='https://www.example.org', directory=None, *, now=None):
         self.host = host.rstrip('/')
         self.directory = Path(directory or DEFAULT_CACHE).expanduser()
         self.now = now or (lambda: datetime.now(timezone.utc))
-        self.host_suffix = '' if self.host == 'https://www.usgo.org' else '--' + hashlib.sha256(self.host.encode()).hexdigest()[:12]
+        self.host_suffix = '' if self.host == 'https://www.example.org' else '--' + hashlib.sha256(self.host.encode()).hexdigest()[:12]
 
     def _suffix(self, event_id):
         event_id = str(event_id)

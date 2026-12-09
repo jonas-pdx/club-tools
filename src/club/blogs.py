@@ -157,11 +157,11 @@ def parse_post(html, post):
 
 
 class BlogCache:
-    def __init__(self, host='https://www.usgo.org', directory=None, *, now=None):
+    def __init__(self, host='https://www.example.org', directory=None, *, now=None):
         self.host = host.rstrip('/')
         self.directory = Path(directory or '~/.local/state/club/blogs').expanduser()
         self.now = now or (lambda: datetime.now(timezone.utc))
-        self.suffix = '' if self.host == 'https://www.usgo.org' else '--' + hashlib.sha256(self.host.encode()).hexdigest()[:12]
+        self.suffix = '' if self.host == 'https://www.example.org' else '--' + hashlib.sha256(self.host.encode()).hexdigest()[:12]
 
     def path_for(self, kind, ident=None):
         if kind not in {'inventory', 'post'} or (kind == 'post' and ident is None):

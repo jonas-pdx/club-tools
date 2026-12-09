@@ -196,7 +196,7 @@ class ClubTests(unittest.TestCase):
             path.write_text('username: configured\n')
             options = load_options(parser().parse_args(['check']))
             self.assertEqual(options.username, 'configured')
-            self.assertEqual(options.host, 'https://www.usgo.org')
+            self.assertEqual(options.host, 'https://www.example.org')
             self.assertEqual(options.authmode, 'auto')
             self.assertEqual(options.tokenfile, Path(DEFAULT_TOKENFILE).expanduser())
 
@@ -256,7 +256,7 @@ class ClubTests(unittest.TestCase):
 
     def test_cookie_attributes_survive_roundtrip(self):
         source, target = requests.Session(), requests.Session()
-        source.cookies.set_cookie(requests.cookies.create_cookie('auth', 'abc', domain='.usgo.org', path='/private', secure=True, rest={'HttpOnly': None}, expires=2000000000))
+        source.cookies.set_cookie(requests.cookies.create_cookie('auth', 'abc', domain='.example.org', path='/private', secure=True, rest={'HttpOnly': None}, expires=2000000000))
         store = SessionStore(self.token, self.host)
         store.save(source)
         self.assertEqual(store.load(target), 'loaded')

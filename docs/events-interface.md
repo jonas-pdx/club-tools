@@ -1,7 +1,7 @@
 # Events listing investigation and proposed data structure
 
 Inspected 2026-10-02 using the authenticated Events Manager at:
-https://www.usgo.org/content.aspx?page_id=4004&club_id=454497&actr=3
+https://www.example.org/content.aspx?page_id=4004&club_id=454497&actr=3
 
 Only login, search/filter and export/report requests, pagination GETs, and
 event-view GETs were used. No events or registrations were created, edited, submitted, refreshed,
@@ -148,7 +148,7 @@ free text. Keep that distinction rather than inventing a structured venue.
 
 A canonical candidate event URL is:
 
-`https://www.usgo.org/content.aspx?page_id=4002&club_id=454497&item_id=EVENT_ID`
+`https://www.example.org/content.aspx?page_id=4002&club_id=454497&item_id=EVENT_ID`
 
 Remove navigation-only `actr` from public URLs. Validate public access with a fresh,
 unauthenticated session, checking both the final URL and event content. HTTP 200
@@ -233,7 +233,7 @@ registration:
   action:
     label: Register Now
     kind: postback          # url|postback|none|unknown
-    url: "https://www.usgo.org/content.aspx?page_id=4002&club_id=454497&item_id=3083592#register_section"
+    url: "https://www.example.org/content.aspx?page_id=4002&club_id=454497&item_id=3083592#register_section"
     postback_target: "ctl00$ctl00$detail_registration$register_button"
     access_context: anonymous # anonymous|authenticated
 location:
@@ -252,8 +252,8 @@ description:
   text: "Come join us for our annual Fall Self-Paired tournament! Games are AGA-rated, registration fee is $10, and everyone gets to select a go book to take home at the end of the day.  Free refreshments provided.  What's not to like?"
   html: "Come join us for our annual Fall Self-Paired tournament! Games are AGA-rated, registration fee is $10, and everyone gets to select a go book to take home at the end of the day.  Free refreshments provided.  What's not to like?" # sanitize before rendering
 links:
-  view: "https://www.usgo.org/content.aspx?page_id=4002&club_id=454497&item_id=3083592"
-  public: "https://www.usgo.org/content.aspx?page_id=4002&club_id=454497&item_id=3083592"
+  view: "https://www.example.org/content.aspx?page_id=4002&club_id=454497&item_id=3083592"
+  public: "https://www.example.org/content.aspx?page_id=4002&club_id=454497&item_id=3083592"
 public_access:
   state: available          # available|login_required|unavailable|unknown
   checked_at: null          # UTC ISO timestamp when checked
